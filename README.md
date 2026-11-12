@@ -55,9 +55,10 @@ rio-mapa/
 ├── requirements.txt
 ├── .env.example
 ├── db/
-│   ├── schema.sql         tablas (usuario, tramo, incidencia, historial_estado, foto)
+│   ├── schema.sql         tablas (usuario, tramo, incidencia, historial_estado, foto, visita_mapa)
 │   ├── seed.sql           datos de prueba (20 puntos, 3 tramos, 3 usuarios)
 │   ├── actualizacion_v2.sql  solo si ya tenías la versión anterior
+│   ├── visitas.sql        contador de visitas para bases existentes
 │   └── tramos_reales.sql  pasa los tramos y los puntos de prueba al cauce real del río
 └── static/
     ├── index.html
@@ -70,7 +71,7 @@ rio-mapa/
 
 1. Crea un proyecto gratis en https://supabase.com y guarda la contraseña.
 2. Abre **SQL Editor**, pega y ejecuta `db/schema.sql`. Después haz lo mismo con `db/seed.sql`.
-   - ¿Ya tenías la versión anterior instalada? Ejecuta solo `db/actualizacion_v2.sql` (no borra datos).
+   - ¿Ya tenías la versión anterior instalada? Ejecuta `db/actualizacion_v2.sql` y `db/visitas.sql` (no borran datos). Si ya tienes la versión v2, solo ejecuta `db/visitas.sql`.
 3. Ve a **Connect**, copia la cadena **Session pooler** y cambia `[YOUR-PASSWORD]` por tu contraseña.
 
 > `seed.sql` borra y vuelve a cargar los datos de prueba. **No** lo ejecutes cuando ya tengan datos reales.
@@ -112,6 +113,9 @@ Abre en el navegador:
 | GET | `/api/mapa/incidencias` | GeoJSON de puntos. Filtros: `estado`, `categoria`, `prioridad`, `tramo`, `desde`, `hasta` (AAAA-MM-DD), `publico=1` |
 | GET | `/api/mapa/incidencias/<folio>` | Detalle e historial. Con `publico=1` no incluye nombres |
 | GET | `/api/mapa/tramos` | GeoJSON de tramos con `pendientes` |
+| POST | `/api/mapa/visitas` | Registra una visita pública o interna; admite `publico=1` |
+| GET | `/api/mapa/visitas` | Totales mensuales de los últimos 12 meses; coordinador o administrador |
+| GET | `/api/mapa/exportar` | Descarga pública KML o GeoJSON con `formato=kml|geojson` y los filtros de incidencias |
 | GET | `/api/fotos/<id>` | Devuelve una foto guardada |
 | POST | `/api/auth/login` | `{correo, password}` → inicia sesión |
 | POST | `/api/auth/logout` | Cierra sesión |
@@ -121,6 +125,18 @@ Abre en el navegador:
 | GET | `/api/salud` | Revisa la conexión con la base de datos |
 
 Ejemplo: `GET /api/mapa/incidencias?estado=Detectado&tramo=2`
+
+## Indicadores: visitas
+
+El mapa registra una visita por pestaña y sesión del navegador, separada en pública o interna. Solo se guardan fecha, tipo y total, sin datos personales. Coordinadores y administradores pueden consultar los últimos 12 meses con el botón 📊; las fechas usan la zona horaria de Ciudad de México.
+
+## Prototipo en Google My Maps
+
+1. En **Filtros**, elige los filtros deseados y pulsa **Descargar KML**.
+2. Abre https://mymaps.google.com y selecciona **Crear mapa**.
+3. Pulsa **Importar** y elige el archivo `.kml` descargado.
+
+La exportación incluye incidencias visibles y tramos, sin nombres de usuarios. Las fotos requieren una URL accesible desde internet.
 
 ## Pruebas del documento
 
