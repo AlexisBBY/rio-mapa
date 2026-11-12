@@ -4,11 +4,13 @@ Muestra las incidencias en el mapa y, para usuarios con sesión, permite
 registrar puntos nuevos y cambiar su estado (con historial y fotos).
 """
 import base64
+import json
 import os
 import re
 import secrets
 from datetime import date
 from functools import wraps
+from xml.sax.saxutils import escape
 
 import psycopg
 from psycopg.rows import dict_row
@@ -219,8 +221,7 @@ def yo():
 
 # ---------------------------------------------------------------- lectura del mapa
 
-@app.get("/api/mapa/incidencias")
-def listar_incidencias():
+def filtros_incidencias():
     filtros = [
         f"NOT (i.estado = 'Verificado' AND {SQL_FECHA_VERIFICADO} < now() - interval '{DIAS_VERIFICADO_VISIBLE} days')"
     ]
@@ -247,15 +248,26 @@ def listar_incidencias():
             raise ErrorCliente("El tramo debe ser un número")
         filtros.append("i.tramo = %s"); params.append(int(tramo))
 
+    return filtros, params
+
+
+def consultar_incidencias(con):
+    filtros, params = filtros_incidencias()
     sql = f"""
         SELECT i.folio, i.categoria, i.estado, i.prioridad, i.fecha, i.foto_url,
-               i.tramo, i.latitud, i.longitud
+               i.tramo, i.latitud, i.longitud, t.nombre AS tramo_nombre
         FROM incidencia i
+        LEFT JOIN tramo t ON t.id = i.tramo
         WHERE {' AND '.join(filtros)}
         ORDER BY i.fecha DESC
     """
+    return con.execute(sql, params).fetchall()
+
+
+@app.get("/api/mapa/incidencias")
+def listar_incidencias():
     with conectar() as con:
-        filas = con.execute(sql, params).fetchall()
+        filas = consultar_incidencias(con)
 
     features = [
         {
@@ -275,6 +287,99 @@ def listar_incidencias():
         for f in filas
     ]
     return jsonify({"type": "FeatureCollection", "features": features})
+
+
+@app.post("/api/mapa/visitas")
+def registrar_visita():
+    tipo = "publica" if es_publico() else "interna"
+    with conectar() as con:
+        con.execute("""INSERT INTO visita_mapa (fecha, tipo, total)
+                       VALUES ((now() AT TIME ZONE 'America/Mexico_City')::date, %s, 1)
+                       ON CONFLICT (fecha, tipo) DO UPDATE SET total = visita_mapa.total + 1""", (tipo,))
+    return "", 204
+
+
+@app.get("/api/mapa/visitas")
+@requiere_rol(COORD)
+def listar_visitas(u):
+    with conectar() as con:
+        filas = con.execute("""
+            WITH meses AS (
+                SELECT generate_series(date_trunc('month', now() AT TIME ZONE 'America/Mexico_City') - interval '11 months',
+                                       date_trunc('month', now() AT TIME ZONE 'America/Mexico_City'),
+                                       interval '1 month') AS mes
+            )
+            SELECT to_char(m.mes, 'YYYY-MM') AS mes,
+                   COALESCE(sum(v.total) FILTER (WHERE v.tipo = 'publica'), 0) AS publica,
+                   COALESCE(sum(v.total) FILTER (WHERE v.tipo = 'interna'), 0) AS interna
+            FROM meses m LEFT JOIN visita_mapa v ON v.fecha >= m.mes AND v.fecha < m.mes + interval '1 month'
+            GROUP BY m.mes ORDER BY m.mes DESC
+        """).fetchall()
+    return jsonify(filas)
+
+
+def url_foto_absoluta(url):
+    return request.host_url.rstrip('/') + url if url and url.startswith('/') else url
+
+
+def generar_kml(puntos, tramos):
+    colores = {'Detectado': 'ff3539e5', 'Programado': 'ff008cfb',
+               'Limpiado': 'ffe5881e', 'Verificado': 'ff47a043'}
+    partes = ['<?xml version="1.0" encoding="UTF-8"?>',
+              '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>']
+    for estado, color in colores.items():
+        partes.append(f'<Style id="{estado}"><IconStyle><color>{color}</color>'
+                      '<Icon><href>https://maps.google.com/mapfiles/kml/paddle/wht-circle.png</href></Icon>'
+                      '</IconStyle></Style>')
+    partes.append('<Style id="tramo"><LineStyle><color>ff566e0f</color><width>4</width></LineStyle></Style>')
+    for estado in ESTADOS:
+        partes.append(f'<Folder><name>{escape(estado)}</name>')
+        for f in puntos:
+            if f['estado'] != estado:
+                continue
+            foto = url_foto_absoluta(f['foto_url'])
+            # La descripción es HTML dentro de texto XML: escapar en ambos niveles.
+            descripcion = '<br/>'.join(f'{etiqueta}: {escape(str(valor or "Sin dato"))}' for etiqueta, valor in (
+                ('Categoría', CATEGORIAS.get(f['categoria'], f['categoria'])),
+                ('Prioridad', f['prioridad']), ('Estado', f['estado']),
+                ('Fecha', f['fecha'].strftime('%d/%m/%Y')), ('Tramo', f['tramo_nombre'])))
+            if foto:
+                descripcion += '<br/><img src="' + escape(foto, {'"': '&quot;'}) + '" />'
+            partes.append(f'<Placemark><name>{escape(f["folio"])}</name><description>{escape(descripcion)}</description>'
+                          f'<styleUrl>#{estado}</styleUrl><Point><coordinates>{float(f["longitud"])},{float(f["latitud"])},0'
+                          '</coordinates></Point></Placemark>')
+        partes.append('</Folder>')
+    partes.append('<Folder><name>Tramos del río</name>')
+    for t in tramos:
+        coords = ' '.join(f'{float(c[0])},{float(c[1])},0' for c in t['geom']['coordinates'])
+        partes.append(f'<Placemark><name>{escape(t["nombre"])}</name><styleUrl>#tramo</styleUrl>'
+                      f'<LineString><coordinates>{coords}</coordinates></LineString></Placemark>')
+    partes.append('</Folder></Document></kml>')
+    return ''.join(partes)
+
+
+@app.get('/api/mapa/exportar')
+def exportar_mapa():
+    formato = leer_opcion('formato', ('kml', 'geojson'))
+    if not formato:
+        raise ErrorCliente('Elige el formato kml o geojson')
+    with conectar() as con:
+        puntos = consultar_incidencias(con)
+        tramos = con.execute('SELECT nombre, ST_AsGeoJSON(geometria)::json AS geom FROM tramo ORDER BY id').fetchall()
+    if formato == 'kml':
+        contenido = generar_kml(puntos, tramos)
+        mimetype = 'application/vnd.google-earth.kml+xml'
+    else:
+        features = [{'type': 'Feature', 'geometry': {'type': 'Point', 'coordinates': [float(f['longitud']), float(f['latitud'])]},
+                     'properties': {'folio': f['folio'], 'categoria_nombre': CATEGORIAS.get(f['categoria'], f['categoria']),
+                                    'estado': f['estado'], 'prioridad': f['prioridad'], 'fecha': f['fecha'].isoformat(),
+                                    'tramo': f['tramo_nombre'], 'foto_url': url_foto_absoluta(f['foto_url'])}} for f in puntos]
+        features += [{'type': 'Feature', 'geometry': t['geom'], 'properties': {'tipo': 'tramo', 'nombre': t['nombre']}} for t in tramos]
+        contenido = json.dumps({'type': 'FeatureCollection', 'features': features}, ensure_ascii=False)
+        mimetype = 'application/geo+json'
+    respuesta = Response(contenido, mimetype=mimetype)
+    respuesta.headers['Content-Disposition'] = f'attachment; filename="rio-inteligente-{date.today().isoformat()}.{formato}"'
+    return respuesta
 
 
 @app.get("/api/mapa/incidencias/<folio>")

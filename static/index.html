@@ -14,6 +14,7 @@
     <div class="barra-fila">
       <h1 class="titulo">Río Inteligente · <span>Mapa</span></h1>
       <span id="etiqueta-vista" class="etiqueta" hidden></span>
+      <button id="btn-visitas" class="btn-sesion" type="button" title="Visitas" aria-label="Visitas" hidden>📊</button>
       <button id="btn-sesion" class="btn-sesion" type="button">Entrar</button>
     </div>
     <div class="barra-fila">
@@ -61,6 +62,10 @@
     <div class="panel-acciones">
       <button id="btn-limpiar" type="button" class="btn-secundario">Quitar filtros</button>
       <button id="btn-aplicar" type="button" class="btn-primario">Ver puntos</button>
+    </div>
+    <div class="panel-acciones">
+      <button id="btn-kml" type="button" class="btn-secundario">Descargar KML</button>
+      <button id="btn-geojson" type="button" class="btn-secundario">Descargar GeoJSON</button>
     </div>
   </section>
 
@@ -113,6 +118,18 @@
         <button type="submit" id="btn-login-entrar" class="btn-primario">Entrar</button>
       </div>
     </form>
+  </div>
+
+  <div id="modal-visitas" class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo-visitas" hidden>
+    <div class="modal-caja">
+      <h2 id="titulo-visitas">Visitas mensuales</h2>
+      <p id="visitas-actual" class="visitas-actual"></p>
+      <div class="visitas-tabla"><table>
+        <thead><tr><th>Mes</th><th>Públicas</th><th>Internas</th></tr></thead>
+        <tbody id="visitas-filas"></tbody>
+      </table></div>
+      <button id="btn-cerrar-visitas" type="button" class="btn-secundario">Cerrar</button>
+    </div>
   </div>
 
   <script src="/static/vendor/leaflet/leaflet.js"></script>

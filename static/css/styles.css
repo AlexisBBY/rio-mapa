@@ -313,3 +313,8 @@ button:disabled { opacity: .6; cursor: wait; }
 /* Título en una sola línea aunque haya sesión iniciada */
 .titulo { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 @media (max-width: 420px) { .titulo span { display: none; } }
+
+.visitas-actual { margin: 0; color: var(--verde-sistema); font-weight: 700; }
+.visitas-tabla { overflow-y: auto; max-height: 50vh; }
+.visitas-tabla table { width: 100%; border-collapse: collapse; text-align: left; }
+.visitas-tabla th, .visitas-tabla td { padding: 6px; border-bottom: 1px solid var(--borde); }

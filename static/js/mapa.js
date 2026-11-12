@@ -175,6 +175,8 @@
     }
     etiqueta.hidden = false;
     $('btn-agregar').hidden = !puedeEditar();
+    $('btn-visitas').hidden = !usuario || !['Coordinador', 'Administrador'].includes(usuario.rol);
+    if (!usuario) $('modal-visitas').hidden = true;
     if (!puedeEditar()) salirModoAgregar();
     ajustarBarra();
   }
@@ -218,6 +220,18 @@
   });
 
   // ---------- Filtros ----------
+  $('btn-visitas').addEventListener('click', async () => {
+    try {
+      const filas = await pedir(`${API}/visitas`);
+      const actual = filas[0];
+      $('visitas-actual').textContent = actual ? `Mes actual (${actual.mes}): ${actual.publica + actual.interna} visitas` : 'Sin visitas';
+      $('visitas-filas').innerHTML = filas.map((f) => `<tr><td>${esc(f.mes)}</td><td>${esc(f.publica)}</td><td>${esc(f.interna)}</td></tr>`).join('');
+      $('modal-visitas').hidden = false;
+    } catch (e) { avisar(e.message, true); }
+  });
+  $('btn-cerrar-visitas').addEventListener('click', () => { $('modal-visitas').hidden = true; });
+  $('modal-visitas').addEventListener('click', (e) => { if (e.target.id === 'modal-visitas') e.currentTarget.hidden = true; });
+
   const campos = {
     estado: $('f-estado'), categoria: $('f-categoria'), prioridad: $('f-prioridad'),
     tramo: $('f-tramo'), desde: $('f-desde'), hasta: $('f-hasta'),
@@ -227,6 +241,14 @@
     const q = new URLSearchParams();
     for (const [k, el] of Object.entries(campos)) if (el.value) q.set(k, el.value);
     return q;
+  }
+
+  for (const formato of ['kml', 'geojson']) {
+    $(`btn-${formato}`).addEventListener('click', () => {
+      const q = leerFiltros();
+      q.set('formato', formato);
+      location.href = `${API}/exportar?${q}`;
+    });
   }
 
   function actualizarContador() {
@@ -394,7 +416,7 @@
   $('btn-cerrar-ficha').addEventListener('click', () => mostrarFicha(false));
   $('fondo-ficha').addEventListener('click', () => mostrarFicha(false));
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { mostrarFicha(false); abrirFiltros(false); abrirLogin(false); salirModoAgregar(); }
+    if (e.key === 'Escape') { mostrarFicha(false); abrirFiltros(false); abrirLogin(false); $('modal-visitas').hidden = true; salirModoAgregar(); }
   });
 
   function resaltar(folio) {
@@ -696,6 +718,12 @@
       const f = normalizarFolio(folioInicial);
       if (f) abrirFicha(f, true).catch((e) => avisar(e.message, true));
     }
+    try {
+      if (!sessionStorage.getItem('visita-registrada')) {
+        await pedir(conPublico(`${API}/visitas`), { method: 'POST' });
+        sessionStorage.setItem('visita-registrada', '1');
+      }
+    } catch (e) { /* El contador no debe impedir usar el mapa. */ }
   }
   iniciar();
 })();
