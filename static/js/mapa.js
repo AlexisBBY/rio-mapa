@@ -6,6 +6,11 @@
   const CENTRO = [19.8531, -99.3478]; // Santa María Quelites, Tepeji del Río, Hgo.
   const ZOOM_INICIAL = 15;
   const API = '/api/mapa';
+  const ROLES_LOGIN = [
+    { rol: 'Coordinador', correo: 'coordinacion@rio.local', icono: '🧭' },
+    { rol: 'Brigadista', correo: 'brigada1@rio.local', icono: '🧹' },
+    { rol: 'Administrador', correo: 'admin@rio.local', icono: '⚙️' },
+  ];
   const ORDEN_ESTADO = ['Detectado', 'Programado', 'Limpiado', 'Verificado'];
   const COLOR_GRUPO = { Detectado: 'rojo', Programado: 'naranja', Limpiado: 'azul', Verificado: 'verde' };
   const MAX_FOTO = 300 * 1024; // RNF-02
@@ -164,6 +169,42 @@
   }
 
   // ---------- Sesión ----------
+  let rolLogin = null;
+  let loginEnCurso = false;
+  function actualizarBotonLogin() {
+    $('btn-login-entrar').disabled = loginEnCurso || !$('login-correo').value.trim() || !$('login-password').value;
+  }
+  function seleccionarRol(rol, enfocar = true) {
+    rolLogin = rol;
+    for (const boton of $('login-roles').children) boton.setAttribute('aria-pressed', String(boton.dataset.rol === rol.rol));
+    $('login-correo').value = rol.correo;
+    $('login-correo-campo').hidden = true;
+    $('login-password-campo').hidden = false;
+    actualizarBotonLogin();
+    if (enfocar) $('login-password').focus();
+  }
+  for (const rol of ROLES_LOGIN) {
+    const boton = document.createElement('button');
+    boton.type = 'button';
+    boton.className = 'login-rol';
+    boton.dataset.rol = rol.rol;
+    boton.setAttribute('aria-pressed', 'false');
+    boton.textContent = `${rol.icono} ${rol.rol}`;
+    boton.addEventListener('click', () => seleccionarRol(rol));
+    $('login-roles').appendChild(boton);
+  }
+  $('login-otro-correo').addEventListener('click', () => {
+    rolLogin = null;
+    for (const boton of $('login-roles').children) boton.setAttribute('aria-pressed', 'false');
+    $('login-correo').value = '';
+    $('login-correo-campo').hidden = false;
+    $('login-password-campo').hidden = false;
+    actualizarBotonLogin();
+    $('login-correo').focus();
+  });
+  $('login-correo').addEventListener('input', actualizarBotonLogin);
+  $('login-password').addEventListener('input', actualizarBotonLogin);
+
   function actualizarSesionUI() {
     const etiqueta = $('etiqueta-vista');
     if (usuario) {
@@ -185,7 +226,14 @@
   function abrirLogin(abrir) {
     $('modal-login').hidden = !abrir;
     $('login-error').hidden = true;
-    if (abrir) setTimeout(() => $('login-correo').focus(), 50);
+    if (abrir) {
+      let ultimoRol;
+      try { ultimoRol = localStorage.getItem('ultimo-rol'); } catch (e) { /* almacenamiento no disponible */ }
+      const rol = ROLES_LOGIN.find((r) => r.rol === ultimoRol);
+      if (rol) seleccionarRol(rol, false);
+      actualizarBotonLogin();
+      setTimeout(() => (rol ? $('login-password') : $('login-roles').firstElementChild).focus(), 50);
+    }
   }
 
   $('btn-sesion').addEventListener('click', async () => {
@@ -201,12 +249,15 @@
 
   $('form-login').addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    const btn = $('btn-login-entrar');
-    btn.disabled = true;
+    loginEnCurso = true;
+    actualizarBotonLogin();
     try {
       usuario = await pedir('/api/auth/login', {
         body: { correo: $('login-correo').value, password: $('login-password').value },
       });
+      if (rolLogin) {
+        try { localStorage.setItem('ultimo-rol', rolLogin.rol); } catch (e) { /* almacenamiento no disponible */ }
+      }
       $('login-password').value = '';
       abrirLogin(false);
       actualizarSesionUI();
@@ -216,7 +267,8 @@
       $('login-error').textContent = e.message;
       $('login-error').hidden = false;
     } finally {
-      btn.disabled = false;
+      loginEnCurso = false;
+      actualizarBotonLogin();
     }
   });
 
