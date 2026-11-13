@@ -253,6 +253,7 @@ img.sin-foto { visibility: hidden; background: var(--fondo); }
 }
 .modal-caja h2 { margin: 0; font-size: 1.2rem; }
 .modal-nota { margin: 0; color: var(--gris); font-size: .85rem; }
+.etiqueta-demo { background: #ffdf62; color: #423400; border-radius: 99px; padding: 3px 8px; font-size: .7rem; font-weight: 700; }
 .login-roles { display: grid; gap: 8px; }
 .login-rol { min-height: 56px; padding: 10px 14px; border: 2px solid var(--borde); border-radius: 8px; background: #fff; color: var(--texto); text-align: left; font: inherit; font-weight: 600; cursor: pointer; }
 .login-rol[aria-pressed="true"] { border-color: var(--verde-sistema); background: var(--verde-sistema); color: #fff; }
