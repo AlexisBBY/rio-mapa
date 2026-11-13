@@ -176,6 +176,7 @@
     etiqueta.hidden = false;
     $('btn-agregar').hidden = !puedeEditar();
     $('btn-visitas').hidden = !usuario || !['Coordinador', 'Administrador'].includes(usuario.rol);
+    $('btn-reporte').hidden = !usuario || !['Coordinador', 'Administrador'].includes(usuario.rol);
     if (!usuario) $('modal-visitas').hidden = true;
     if (!puedeEditar()) salirModoAgregar();
     ajustarBarra();
@@ -242,6 +243,10 @@
     for (const [k, el] of Object.entries(campos)) if (el.value) q.set(k, el.value);
     return q;
   }
+
+  $('btn-reporte').addEventListener('click', () => {
+    window.open(`/reporte?${leerFiltros()}`, '_blank', 'noopener');
+  });
 
   for (const formato of ['kml', 'geojson']) {
     $(`btn-${formato}`).addEventListener('click', () => {

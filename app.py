@@ -4,13 +4,16 @@ Muestra las incidencias en el mapa y, para usuarios con sesión, permite
 registrar puntos nuevos y cambiar su estado (con historial y fotos).
 """
 import base64
+import csv
+import io
 import json
 import os
 import re
 import secrets
-from datetime import date
+from datetime import date, datetime
 from functools import wraps
 from xml.sax.saxutils import escape
+from zoneinfo import ZoneInfo
 
 import psycopg
 from psycopg.rows import dict_row
@@ -186,6 +189,11 @@ def inicio():
     return send_from_directory(app.static_folder, "index.html")
 
 
+@app.get("/reporte")
+def pagina_reporte():
+    return send_from_directory(app.static_folder, "reporte.html")
+
+
 # ---------------------------------------------------------------- autenticación
 
 @app.post("/api/auth/login")
@@ -262,6 +270,87 @@ def consultar_incidencias(con):
         ORDER BY i.fecha DESC
     """
     return con.execute(sql, params).fetchall()
+
+
+def datos_reporte(con):
+    filtros, params = filtros_incidencias()
+    return con.execute(f"""
+        SELECT i.folio, i.categoria, i.prioridad, i.estado, i.fecha,
+               i.latitud, i.longitud, COALESCE(t.nombre, 'Sin tramo') AS tramo_nombre,
+               COALESCE(h.ultimo_cambio, i.fecha) AS ultimo_cambio,
+               h.detectado, h.limpiado,
+               ((now() AT TIME ZONE 'America/Mexico_City')::date - i.fecha::date) AS dias
+        FROM incidencia i LEFT JOIN tramo t ON t.id = i.tramo
+        LEFT JOIN LATERAL (
+            SELECT max(fecha) AS ultimo_cambio,
+                   min(fecha) FILTER (WHERE estado = 'Detectado') AS detectado,
+                   min(fecha) FILTER (WHERE estado = 'Limpiado') AS limpiado
+            FROM historial_estado WHERE folio_incidencia = i.folio
+        ) h ON true
+        WHERE {' AND '.join(filtros)} ORDER BY i.fecha, i.folio
+    """, params).fetchall()
+
+
+@app.get('/api/mapa/reporte')
+@requiere_rol(COORD)
+def reporte(u):
+    desde, hasta = leer_fecha('desde'), leer_fecha('hasta')
+    with conectar() as con:
+        filas = datos_reporte(con)
+        filtros, params = filtros_incidencias()
+        condiciones = ["h.estado = 'Limpiado'"]
+        if desde:
+            condiciones.append('h.fecha::date >= %s'); params.append(desde)
+        if hasta:
+            condiciones.append('h.fecha::date <= %s'); params.append(hasta)
+        limpiados = con.execute(f"""
+            SELECT count(DISTINCT i.folio) AS total FROM incidencia i
+            JOIN historial_estado h ON h.folio_incidencia = i.folio
+            WHERE {' AND '.join(filtros)} AND {' AND '.join(condiciones)}
+        """, params).fetchone()['total']
+
+    totales = {estado: 0 for estado in ESTADOS}
+    tramos, categorias, pendientes, tiempos = {}, {}, [], []
+    for f in filas:
+        totales[f['estado']] += 1
+        tramo = tramos.setdefault(f['tramo_nombre'], {'nombre': f['tramo_nombre'], **{e: 0 for e in ESTADOS}, 'pendientes': 0})
+        tramo[f['estado']] += 1
+        categoria = CATEGORIAS.get(f['categoria'], f['categoria'])
+        categorias[categoria] = categorias.get(categoria, 0) + 1
+        if f['estado'] in ('Detectado', 'Programado'):
+            tramo['pendientes'] += 1
+            if f['prioridad'] == 'Alta':
+                pendientes.append({'folio': f['folio'], 'categoria': categoria, 'tramo': f['tramo_nombre'], 'dias_desde_deteccion': f['dias']})
+        if f['detectado'] and f['limpiado'] and f['limpiado'] >= f['detectado']:
+            tiempos.append((f['limpiado'] - f['detectado']).total_seconds() / 86400)
+    totales['total'] = len(filas)
+    return jsonify({
+        'periodo': {'desde': desde.isoformat() if desde else None, 'hasta': hasta.isoformat() if hasta else None,
+                    'generado': datetime.now(ZoneInfo('America/Mexico_City')).isoformat(), 'generado_por': u['nombre']},
+        'totales': totales, 'por_tramo': sorted(tramos.values(), key=lambda t: t['nombre']),
+        'por_categoria': [{'categoria_nombre': k, 'total': v} for k, v in sorted(categorias.items())],
+        'pendientes_alta': pendientes, 'tiempo_promedio_limpieza_dias': round(sum(tiempos) / len(tiempos), 2) if tiempos else None,
+        'limpiados_en_periodo': limpiados,
+    })
+
+
+@app.get('/api/mapa/reporte.csv')
+@requiere_rol(COORD)
+def reporte_csv(u):
+    with conectar() as con:
+        filas = datos_reporte(con)
+    salida = io.StringIO(newline='')
+    escritor = csv.writer(salida)
+    escritor.writerow(['Folio', 'Categoría', 'Prioridad', 'Estado', 'Tramo', 'Latitud', 'Longitud', 'Fecha detección', 'Fecha último cambio'])
+    def seguro(valor):
+        if not isinstance(valor, str):
+            return valor if valor is not None else ''
+        s = str(valor) if valor is not None else ''
+        return "'" + s if s.lstrip().startswith(('=', '+', '-', '@', '\t', '\r')) else s
+    for f in filas:
+        escritor.writerow([seguro(v) for v in (f['folio'], CATEGORIAS.get(f['categoria'], f['categoria']), f['prioridad'], f['estado'], f['tramo_nombre'], f['latitud'], f['longitud'], f['fecha'].isoformat(), f['ultimo_cambio'].isoformat())])
+    hoy = datetime.now(ZoneInfo('America/Mexico_City')).date().isoformat()
+    return Response(salida.getvalue().encode('utf-8-sig'), content_type='text/csv; charset=utf-8', headers={'Content-Disposition': f'attachment; filename="reporte-rio-{hoy}.csv"'})
 
 
 @app.get("/api/mapa/incidencias")

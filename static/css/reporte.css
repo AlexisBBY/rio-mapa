@@ -1,0 +1,20 @@
+:root { font-family: system-ui, sans-serif; color: #243333; }
+body { margin: 0; background: #f2f6f4; }
+main { max-width: 1000px; margin: 2rem auto; padding: 2rem; background: white; }
+h1 { color: #0f6e56; font-size: 1.7rem; }
+h2 { font-size: 1.15rem; margin-top: 1.7rem; }
+.acciones { display: flex; gap: 1rem; align-items: center; }
+.acciones[hidden] { display: none; }
+button, .acciones a { border: 0; border-radius: 5px; padding: .7rem 1rem; background: #0f6e56; color: white; cursor: pointer; text-decoration: none; font: inherit; }
+.tarjetas { display: grid; grid-template-columns: repeat(4, 1fr); gap: .7rem; }
+.tarjeta { border: 1px solid #ddd; border-left: 5px solid; padding: .8rem; }
+.tarjeta strong, .tarjeta span { display: block; }
+.tarjeta strong { font-size: 1.5rem; }
+.Detectado { border-color: #d32f2f; } .Programado { border-color: #ed8b00; }
+.Limpiado { border-color: #1976d2; } .Verificado { border-color: #2e7d32; }
+table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+th, td { border: 1px solid #cdd8d3; padding: .5rem; text-align: left; }
+th { background: #eaf3ef; }
+@media (max-width: 600px) { main { margin: 0; padding: 1rem; overflow-x: auto; } .tarjetas { grid-template-columns: repeat(2, 1fr); } }
+@page { size: A4; margin: 15mm; }
+@media print { body { background: white; } main { margin: 0; padding: 0; max-width: none; } .acciones { display: none; } tr, .tarjeta { break-inside: avoid; } thead { display: table-header-group; } }
