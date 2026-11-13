@@ -111,12 +111,14 @@
     <form id="form-login" class="modal-caja" autocomplete="on">
       <h2>Iniciar sesión</h2>
       <p class="modal-nota">Solo para brigadistas, coordinadores y administradores.</p>
-      <label>Correo <input id="login-correo" type="email" autocomplete="username" required></label>
-      <label>Contraseña <input id="login-password" type="password" autocomplete="current-password" required></label>
+      <div id="login-roles" class="login-roles" aria-label="Elige tu rol"></div>
+      <button id="login-otro-correo" class="login-otro-correo" type="button">Usar otro correo</button>
+      <label id="login-correo-campo" hidden>Correo <input id="login-correo" type="email" autocomplete="username" required></label>
+      <label id="login-password-campo" hidden>Contraseña <input id="login-password" type="password" autocomplete="current-password" required></label>
       <p id="login-error" class="error-form" hidden></p>
       <div class="panel-acciones">
         <button type="button" id="btn-login-cancelar" class="btn-secundario">Cancelar</button>
-        <button type="submit" id="btn-login-entrar" class="btn-primario">Entrar</button>
+        <button type="submit" id="btn-login-entrar" class="btn-primario" disabled>Entrar</button>
       </div>
     </form>
   </div>
