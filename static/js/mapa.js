@@ -31,6 +31,7 @@
   const FORZAR_PUBLICO = ['1', 'true', 'si'].includes(params.get('publico'));
   const folioInicial = params.get('folio');
   let usuario = null; // { id, nombre, rol } cuando hay sesión
+  let modoDemo = false;
 
   const vistaPublica = () => FORZAR_PUBLICO || !usuario;
   const puedeEditar = () => !vistaPublica();
@@ -190,7 +191,27 @@
     boton.dataset.rol = rol.rol;
     boton.setAttribute('aria-pressed', 'false');
     boton.textContent = `${rol.icono} ${rol.rol}`;
-    boton.addEventListener('click', () => seleccionarRol(rol));
+    boton.addEventListener('click', async () => {
+      if (!modoDemo) { seleccionarRol(rol); return; }
+      if (loginEnCurso) return;
+      loginEnCurso = true;
+      actualizarBotonLogin();
+      $('login-error').hidden = true;
+      try {
+        usuario = await pedir('/api/auth/demo', { body: { rol: rol.rol } });
+        try { localStorage.setItem('ultimo-rol', rol.rol); } catch (e) { /* almacenamiento no disponible */ }
+        abrirLogin(false);
+        actualizarSesionUI();
+        avisar(`Entraste como ${rol.rol} (modo demo)`);
+        if (marcadorResaltado) abrirFicha(marcadorResaltado);
+      } catch (e) {
+        $('login-error').textContent = e.message;
+        $('login-error').hidden = false;
+      } finally {
+        loginEnCurso = false;
+        actualizarBotonLogin();
+      }
+    });
     $('login-roles').appendChild(boton);
   }
   $('login-otro-correo').addEventListener('click', () => {
@@ -215,6 +236,7 @@
       $('btn-sesion').textContent = 'Entrar';
     }
     etiqueta.hidden = false;
+    $('etiqueta-demo').hidden = !usuario || !modoDemo;
     $('btn-agregar').hidden = !puedeEditar();
     $('btn-visitas').hidden = !usuario || !['Coordinador', 'Administrador'].includes(usuario.rol);
     $('btn-reporte').hidden = !usuario || !['Coordinador', 'Administrador'].includes(usuario.rol);
@@ -230,9 +252,9 @@
       let ultimoRol;
       try { ultimoRol = localStorage.getItem('ultimo-rol'); } catch (e) { /* almacenamiento no disponible */ }
       const rol = ROLES_LOGIN.find((r) => r.rol === ultimoRol);
-      if (rol) seleccionarRol(rol, false);
+      if (rol && !modoDemo) seleccionarRol(rol, false);
       actualizarBotonLogin();
-      setTimeout(() => (rol ? $('login-password') : $('login-roles').firstElementChild).focus(), 50);
+      setTimeout(() => (rol && !modoDemo ? $('login-password') : $('login-roles').firstElementChild).focus(), 50);
     }
   }
 
@@ -765,7 +787,9 @@
   // ---------- Inicio ----------
   async function iniciar() {
     try {
-      usuario = (await pedir('/api/auth/yo')).usuario;
+      const sesion = await pedir('/api/auth/yo');
+      usuario = sesion.usuario;
+      modoDemo = sesion.modo_demo;
     } catch (e) { usuario = null; }
     actualizarSesionUI();
     cargarTramos();

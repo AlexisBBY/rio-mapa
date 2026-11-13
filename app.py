@@ -24,6 +24,7 @@ from werkzeug.security import check_password_hash
 load_dotenv()
 
 DATABASE_URL = os.getenv("DATABASE_URL")
+MODO_DEMO = os.getenv("MODO_DEMO") == "1"
 DIAS_VERIFICADO_VISIBLE = 60
 MAX_FOTO_BYTES = 300 * 1024          # RNF-02: fotos de máximo 300 KB
 DISTANCIA_MAX_TRAMO_M = 400          # un punto se asigna al tramo más cercano si está a menos de esto
@@ -216,6 +217,23 @@ def login():
     return jsonify(usuario_actual())
 
 
+@app.post("/api/auth/demo")
+def login_demo():
+    if not MODO_DEMO:
+        raise ErrorCliente("Modo demo desactivado", 404)
+    rol = cuerpo_json().get("rol")
+    if not isinstance(rol, str) or rol not in TODOS:
+        raise ErrorCliente("Rol no válido")
+    with conectar() as con:
+        u = con.execute("SELECT id, nombre, rol FROM usuario WHERE rol = %s AND activo ORDER BY id LIMIT 1", (rol,)).fetchone()
+    if not u:
+        raise ErrorCliente("No hay usuarios activos con ese rol", 404)
+    session.clear()
+    session.update(usuario_id=u["id"], nombre=u["nombre"], rol=u["rol"])
+    session.permanent = True
+    return jsonify(usuario_actual())
+
+
 @app.post("/api/auth/logout")
 def logout():
     session.clear()
@@ -224,7 +242,7 @@ def logout():
 
 @app.get("/api/auth/yo")
 def yo():
-    return jsonify({"usuario": usuario_actual()})
+    return jsonify({"usuario": usuario_actual(), "modo_demo": MODO_DEMO})
 
 
 # ---------------------------------------------------------------- lectura del mapa

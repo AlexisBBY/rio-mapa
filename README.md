@@ -22,6 +22,10 @@ Mapa web que muestra los puntos con problemas del río de Santa María Quelites,
 | RNF-02 | Fotos comprimidas en el celular a máximo 300 KB | `comprimirFoto()` |
 | RNF-05 | Solo brigadistas, coordinadores y administradores inician sesión; contraseñas cifradas (PBKDF2) | `/api/auth/*` |
 
+## Modo demo
+
+Solo para presentaciones, agrega `MODO_DEMO=1` al archivo `.env` y reinicia la aplicación. Al elegir un rol se inicia sesión sin contraseña con el primer usuario activo de ese rol. El inicio de sesión normal sigue disponible mediante **Usar otro correo**. Cualquier visitante puede entrar con cualquier rol, incluido administrador: no lo habilites en un entorno público o de producción. Al terminar, elimina la variable o cambia su valor a `0` y reinicia la aplicación.
+
 ## Usuarios de prueba
 
 | Rol | Correo | Contraseña |
