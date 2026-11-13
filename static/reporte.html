@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Río Inteligente · Reporte del estado del río</title>
+  <link rel="stylesheet" href="/static/css/reporte.css">
+</head>
+<body>
+  <main>
+    <div class="acciones"><button id="imprimir" type="button">Imprimir / Guardar PDF</button> <a id="csv" href="#">Descargar CSV</a></div>
+    <header><h1>Río Inteligente · Reporte del estado del río</h1><p id="periodo"></p><p id="generado"></p></header>
+    <p id="mensaje" role="status">Cargando reporte…</p>
+    <div id="contenido" hidden>
+      <section><h2>Resumen</h2><div id="tarjetas" class="tarjetas"></div><p id="total"></p></section>
+      <section><h2>Por tramo</h2><table><thead><tr><th>Tramo</th><th>Detectado</th><th>Programado</th><th>Limpiado</th><th>Verificado</th><th>Pendientes</th></tr></thead><tbody id="tramos"></tbody></table></section>
+      <section><h2>Por categoría</h2><table><thead><tr><th>Categoría</th><th>Total</th></tr></thead><tbody id="categorias"></tbody></table></section>
+      <section><h2>Pendientes de prioridad alta</h2><table><thead><tr><th>Folio</th><th>Categoría</th><th>Tramo</th><th>Días desde detección</th></tr></thead><tbody id="pendientes"></tbody></table></section>
+      <section><h2>Indicadores</h2><p id="promedio"></p><p id="limpiados"></p></section>
+    </div>
+  </main>
+  <script src="/static/js/reporte.js"></script>
+</body>
+</html>

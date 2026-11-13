@@ -116,6 +116,9 @@ Abre en el navegador:
 | POST | `/api/mapa/visitas` | Registra una visita pública o interna; admite `publico=1` |
 | GET | `/api/mapa/visitas` | Totales mensuales de los últimos 12 meses; coordinador o administrador |
 | GET | `/api/mapa/exportar` | Descarga pública KML o GeoJSON con `formato=kml|geojson` y los filtros de incidencias |
+| GET | `/reporte` | Página imprimible del reporte |
+| GET | `/api/mapa/reporte` | Indicadores con filtros de incidencias; coordinador o administrador |
+| GET | `/api/mapa/reporte.csv` | Incidencias filtradas en CSV; coordinador o administrador |
 | GET | `/api/fotos/<id>` | Devuelve una foto guardada |
 | POST | `/api/auth/login` | `{correo, password}` → inicia sesión |
 | POST | `/api/auth/logout` | Cierra sesión |
@@ -129,6 +132,12 @@ Ejemplo: `GET /api/mapa/incidencias?estado=Detectado&tramo=2`
 ## Indicadores: visitas
 
 El mapa registra una visita por pestaña y sesión del navegador, separada en pública o interna. Solo se guardan fecha, tipo y total, sin datos personales. Coordinadores y administradores pueden consultar los últimos 12 meses con el botón 📊; las fechas usan la zona horaria de Ciudad de México.
+
+## Reportes
+
+Inicia sesión como coordinador o administrador, selecciona los filtros en el mapa y pulsa **📄 Reporte**. El reporte usa los mismos filtros y la misma regla de visibilidad del mapa (los verificados antiguos se ocultan). Las fechas filtran la detección; el indicador de limpiados cuenta incidencias filtradas con una transición a Limpiado dentro del rango. Sin límites de fecha considera todo el historial. El promedio utiliza las primeras fechas Detectado y Limpiado del historial de cada incidencia.
+
+Pulsa **Imprimir / Guardar PDF** y elige guardar como PDF en el diálogo de impresión. Para abrir los datos en Excel, pulsa **Descargar CSV** y abre el archivo descargado; incluye BOM UTF-8 para conservar los acentos y no contiene nombres de personas.
 
 ## Prototipo en Google My Maps
 
