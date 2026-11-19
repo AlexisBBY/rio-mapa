@@ -502,7 +502,7 @@
           } else {
             // Etiqueta al inicio del tramo para no tapar los puntos
             const inicio = f.geometry.coordinates[0];
-            L.tooltip({ permanent: true, direction: 'top', offset: [0, -28], className: 'etiqueta-tramo' })
+            L.tooltip({ permanent: true, direction: 'bottom', offset: [0, 14], className: 'etiqueta-tramo' })
               .setLatLng([inicio[1], inicio[0]])
               .setContent(etiqueta)
               .addTo(capaTramos);
