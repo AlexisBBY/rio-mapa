@@ -329,6 +329,12 @@ button:disabled { opacity: .6; cursor: wait; }
 .titulo { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 @media (max-width: 420px) { .titulo span { display: none; } }
 
+@media (max-width: 600px) {
+  .controles { gap: 8px; bottom: calc(24px + var(--leyenda-alto, 0px)); }
+  .ctrl, .ctrl.ctrl-agregar { width: 44px; height: 44px; font-size: 1rem; }
+  .ctrl span { font-size: .6rem; }
+}
+
 .visitas-actual { margin: 0; color: var(--verde-sistema); font-weight: 700; }
 .visitas-tabla { overflow-y: auto; max-height: 50vh; }
 .visitas-tabla table { width: 100%; border-collapse: collapse; text-align: left; }

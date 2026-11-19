@@ -132,15 +132,21 @@
     document.documentElement.style.setProperty('--barra-alto', alto + 'px');
   }
 
+  function ajustarLeyenda() {
+    document.documentElement.style.setProperty('--leyenda-alto', document.querySelector('.leyenda').offsetHeight + 'px');
+  }
+
   // ---------- Mapa base ----------
   ajustarBarra();
+  ajustarLeyenda();
   const mapa = L.map('mapa', { zoomControl: false, zoomSnap: 0.5 }).setView(CENTRO, ZOOM_INICIAL);
   L.control.zoom({ position: 'topleft' }).addTo(mapa);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   }).addTo(mapa);
-  window.addEventListener('resize', () => { ajustarBarra(); mapa.invalidateSize(); });
+  window.addEventListener('load', ajustarLeyenda);
+  window.addEventListener('resize', () => { ajustarBarra(); ajustarLeyenda(); mapa.invalidateSize(); });
 
   // ---------- Capas ----------
   mapa.createPane('tramos');
@@ -887,7 +893,7 @@
       if (limitesTramos.isValid()) limites.extend(limitesTramos);
       if (limitesArroyos.isValid()) limites.extend(limitesArroyos);
       if (limites.isValid()) mapa.fitBounds(limites, {
-        paddingTopLeft: [30, 30], paddingBottomRight: [30, 80],
+        paddingTopLeft: [30, 60], paddingBottomRight: [30, 80],
       });
     }
     await cargarPuntos(false);

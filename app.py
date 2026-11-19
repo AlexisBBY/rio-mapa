@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 import psycopg
 from psycopg.rows import dict_row
 from dotenv import load_dotenv
-from flask import Flask, Response, jsonify, request, send_from_directory, session
+from flask import Flask, Response, jsonify, redirect, request, send_from_directory, session
 from werkzeug.security import check_password_hash
 
 load_dotenv()
@@ -70,6 +70,8 @@ app.config.update(
 )
 if not os.getenv("SECRET_KEY"):
     app.logger.warning("Falta SECRET_KEY en .env: las sesiones se cerrarán al reiniciar el servidor")
+
+app.add_url_rule("/favicon.ico", "favicon", lambda: redirect("/static/favicon.svg"))
 
 
 class ErrorCliente(Exception):
