@@ -116,6 +116,12 @@ button { cursor: pointer; }
 }
 .etiqueta-tramo::before { display: none; }
 
+.etiqueta-cauce {
+  background: rgba(255,255,255,.85); border: 0; border-radius: 4px;
+  color: #1E6FB8; font-size: .7rem; box-shadow: none; padding: 2px 5px;
+}
+.etiqueta-cauce::before { display: none; }
+
 /* ---------- Controles flotantes ---------- */
 .controles {
   position: fixed; right: 12px; bottom: 92px; z-index: 900;
