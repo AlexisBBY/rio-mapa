@@ -143,8 +143,10 @@
   window.addEventListener('resize', () => { ajustarBarra(); mapa.invalidateSize(); });
 
   // ---------- Capas ----------
+  mapa.createPane('tramos');
+  mapa.getPane('tramos').style.zIndex = 350;
   mapa.createPane('cauces');
-  mapa.getPane('cauces').style.zIndex = 390;
+  mapa.getPane('cauces').style.zIndex = 400;
   const capaCauces = L.layerGroup().addTo(mapa);
   const grupoPuntos = L.markerClusterGroup({
     showCoverageOnHover: false,
@@ -394,10 +396,35 @@
   }
 
   // ---------- Cauces ----------
+  let limitesCauces = L.latLngBounds([]);
+  let limitesArroyos = L.latLngBounds([]);
+
+  // Punto a mitad de la longitud de la línea, no del número de vértices.
+  function puntoMedio(coordenadas) {
+    if (!coordenadas.length) return null;
+    const longitudes = coordenadas.slice(1).map((p, i) => (
+      Math.hypot(p[0] - coordenadas[i][0], p[1] - coordenadas[i][1])
+    ));
+    const mitad = longitudes.reduce((total, longitud) => total + longitud, 0) / 2;
+    let recorrido = 0;
+    for (let i = 0; i < longitudes.length; i++) {
+      if (recorrido + longitudes[i] >= mitad && longitudes[i] > 0) {
+        const proporcion = (mitad - recorrido) / longitudes[i];
+        const a = coordenadas[i];
+        const b = coordenadas[i + 1];
+        return [a[1] + (b[1] - a[1]) * proporcion, a[0] + (b[0] - a[0]) * proporcion];
+      }
+      recorrido += longitudes[i];
+    }
+    return [coordenadas[0][1], coordenadas[0][0]];
+  }
+
   async function cargarCauces() {
     try {
       const datos = await pedir(`${API}/cauces`);
       capaCauces.clearLayers();
+      limitesCauces = L.latLngBounds([]);
+      limitesArroyos = L.latLngBounds([]);
       const seleccionado = campos.cauce.value;
       const opciones = ['<option value="">Todos</option>'];
       L.geoJSON(datos, {
@@ -410,6 +437,13 @@
         onEachFeature: (f, capa) => {
           const p = f.properties;
           opciones.push(`<option value="${p.id}">${esc(p.nombre)} · ${esc(p.tipo)}</option>`);
+          limitesCauces.extend(capa.getBounds());
+          if (p.tipo === 'Arroyo') limitesArroyos.extend(capa.getBounds());
+          const medio = puntoMedio(f.geometry.coordinates);
+          if (medio) {
+            L.tooltip({ permanent: true, direction: 'center', className: 'etiqueta-cauce' })
+              .setLatLng(medio).setContent(esc(p.nombre)).addTo(capaCauces);
+          }
           capa.bindTooltip(`${esc(p.nombre)} · ${esc(p.tipo)} · ${p.puntos_pendientes} pendientes`);
           capa.on('click', (e) => { if (!modoAgregar) capa.openTooltip(e.latlng); });
         },
@@ -422,26 +456,33 @@
   }
   $('btn-cauces').addEventListener('click', (ev) => {
     const visible = mapa.hasLayer(capaCauces);
-    if (visible) mapa.removeLayer(capaCauces); else mapa.addLayer(capaCauces);
+    if (visible) mapa.removeLayer(capaCauces);
+    else {
+      mapa.addLayer(capaCauces);
+      if (limitesCauces.isValid()) mapa.flyToBounds(limitesCauces, { padding: [30, 30] });
+    }
     ev.currentTarget.classList.toggle('activo', !visible);
     ev.currentTarget.setAttribute('aria-pressed', String(!visible));
   });
 
   // ---------- Tramos del río ----------
-  let primeraCargaTramos = true;
+  let limitesTramos = L.latLngBounds([]);
   async function cargarTramos() {
     try {
       const datos = await pedir(`${API}/tramos`);
       capaTramos.clearLayers();
+      limitesTramos = L.latLngBounds([]);
       const seleccionado = campos.tramo.value;
       const opciones = ['<option value="">Todos</option>'];
       L.geoJSON(datos, {
+        pane: 'tramos',
         style: (f) => ({
           color: f.properties.detectados > 0 ? '#C62828' : '#0F6E56',
-          weight: 6, opacity: 0.55, lineCap: 'round',
+          weight: 10, opacity: 0.25, lineCap: 'round',
         }),
         onEachFeature: (f, capa) => {
           const p = f.properties;
+          limitesTramos.extend(capa.getBounds());
           opciones.push(`<option value="${p.id}">${esc(p.nombre)}</option>`);
           // Etiqueta al inicio del tramo para no tapar los puntos
           const inicio = f.geometry.coordinates[0];
@@ -458,12 +499,6 @@
       }).addTo(capaTramos);
       campos.tramo.innerHTML = opciones.join('');
       campos.tramo.value = seleccionado;
-      // Primera carga: encuadra todo el río (si no se pidió un folio directo)
-      if (primeraCargaTramos && !folioInicial && capaTramos.getLayers().length) {
-        const limites = L.featureGroup(capaTramos.getLayers().filter((c) => c.getBounds)).getBounds();
-        if (limites.isValid()) mapa.fitBounds(limites, { padding: [24, 24] });
-      }
-      primeraCargaTramos = false;
     } catch (e) {
       avisar('No se pudieron cargar los tramos del río', true);
     }
@@ -830,8 +865,13 @@
       modoDemo = sesion.modo_demo;
     } catch (e) { usuario = null; }
     actualizarSesionUI();
-    cargarTramos();
-    cargarCauces();
+    await Promise.all([cargarTramos(), cargarCauces()]);
+    if (!folioInicial) {
+      const limites = L.latLngBounds([]);
+      if (limitesTramos.isValid()) limites.extend(limitesTramos);
+      if (limitesArroyos.isValid()) limites.extend(limitesArroyos);
+      if (limites.isValid()) mapa.fitBounds(limites, { padding: [24, 24] });
+    }
     await cargarPuntos(false);
     // Permite abrir un punto directo con ?folio=INC-0012 (útil para el QR o el portal)
     if (folioInicial) {
