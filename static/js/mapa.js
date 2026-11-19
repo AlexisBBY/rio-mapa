@@ -143,6 +143,9 @@
   window.addEventListener('resize', () => { ajustarBarra(); mapa.invalidateSize(); });
 
   // ---------- Capas ----------
+  mapa.createPane('cauces');
+  mapa.getPane('cauces').style.zIndex = 390;
+  const capaCauces = L.layerGroup().addTo(mapa);
   const grupoPuntos = L.markerClusterGroup({
     showCoverageOnHover: false,
     maxClusterRadius: 45,
@@ -309,7 +312,7 @@
 
   const campos = {
     estado: $('f-estado'), categoria: $('f-categoria'), prioridad: $('f-prioridad'),
-    tramo: $('f-tramo'), desde: $('f-desde'), hasta: $('f-hasta'),
+    tramo: $('f-tramo'), cauce: $('f-cauce'), desde: $('f-desde'), hasta: $('f-hasta'),
   };
 
   function leerFiltros() {
@@ -389,6 +392,40 @@
       if (id === peticionActual) $('cargando').hidden = true;
     }
   }
+
+  // ---------- Cauces ----------
+  async function cargarCauces() {
+    try {
+      const datos = await pedir(`${API}/cauces`);
+      capaCauces.clearLayers();
+      const seleccionado = campos.cauce.value;
+      const opciones = ['<option value="">Todos</option>'];
+      L.geoJSON(datos, {
+        pane: 'cauces',
+        style: (f) => ({
+          color: f.properties.tipo === 'Río' ? '#1E6FB8' : f.properties.tipo === 'Arroyo' ? '#3FA7D6' : '#5C8FA8',
+          weight: f.properties.tipo === 'Río' ? 5 : 3,
+          dashArray: f.properties.tipo === 'Río' ? null : '6 6',
+        }),
+        onEachFeature: (f, capa) => {
+          const p = f.properties;
+          opciones.push(`<option value="${p.id}">${esc(p.nombre)} · ${esc(p.tipo)}</option>`);
+          capa.bindTooltip(`${esc(p.nombre)} · ${esc(p.tipo)} · ${p.puntos_pendientes} pendientes`);
+          capa.on('click', (e) => { if (!modoAgregar) capa.openTooltip(e.latlng); });
+        },
+      }).addTo(capaCauces);
+      campos.cauce.innerHTML = opciones.join('');
+      campos.cauce.value = seleccionado;
+    } catch (e) {
+      avisar('No se pudieron cargar los cauces', true);
+    }
+  }
+  $('btn-cauces').addEventListener('click', (ev) => {
+    const visible = mapa.hasLayer(capaCauces);
+    if (visible) mapa.removeLayer(capaCauces); else mapa.addLayer(capaCauces);
+    ev.currentTarget.classList.toggle('activo', !visible);
+    ev.currentTarget.setAttribute('aria-pressed', String(!visible));
+  });
 
   // ---------- Tramos del río ----------
   let primeraCargaTramos = true;
@@ -560,6 +597,7 @@
           <div class="dato"><dt>Fecha</dt><dd>${fechaCorta(d.fecha)}</dd></div>
           <div class="dato"><dt>Tramo</dt><dd>${esc(d.tramo_nombre || 'Sin tramo')}</dd></div>
         </div>
+        <div class="dato"><dt>Cauce</dt><dd>${d.cauce_nombre ? `${esc(d.cauce_nombre)} · ${esc(d.cauce_tipo)}` : 'Sin cauce'}</dd></div>
         <div class="dato"><dt>Descripción</dt><dd>${esc(d.descripcion || 'Sin descripción')}</dd></div>
         ${registro}
       </dl>
@@ -627,7 +665,7 @@
           body: { estado, comentario, foto },
         });
         avisar(`${folio} ahora está en ${estado}`);
-        await Promise.all([cargarPuntos(), cargarTramos()]);
+        await Promise.all([cargarPuntos(), cargarTramos(), cargarCauces()]);
         await abrirFicha(folio);
       } catch (e) {
         error.textContent = e.message;
@@ -746,7 +784,7 @@
         mapa.removeLayer(marcadorNuevo);
         marcadorNuevo = null;
         avisar(`Punto ${r.folio} registrado`);
-        await Promise.all([cargarPuntos(), cargarTramos()]);
+        await Promise.all([cargarPuntos(), cargarTramos(), cargarCauces()]);
         await abrirFicha(r.folio);
       } catch (e) {
         error.textContent = e.message;
@@ -793,6 +831,7 @@
     } catch (e) { usuario = null; }
     actualizarSesionUI();
     cargarTramos();
+    cargarCauces();
     await cargarPuntos(false);
     // Permite abrir un punto directo con ?folio=INC-0012 (útil para el QR o el portal)
     if (folioInicial) {

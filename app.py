@@ -28,6 +28,7 @@ MODO_DEMO = os.getenv("MODO_DEMO") == "1"
 DIAS_VERIFICADO_VISIBLE = 60
 MAX_FOTO_BYTES = 300 * 1024          # RNF-02: fotos de máximo 300 KB
 DISTANCIA_MAX_TRAMO_M = 400          # un punto se asigna al tramo más cercano si está a menos de esto
+DISTANCIA_MAX_CAUCE_M = 150
 
 CATEGORIAS = {
     "BAS": "Basura sólida",
@@ -258,6 +259,7 @@ def filtros_incidencias():
     prioridad = leer_opcion("prioridad", PRIORIDADES)
     desde, hasta = leer_fecha("desde"), leer_fecha("hasta")
     tramo = request.args.get("tramo")
+    cauce = request.args.get("cauce")
 
     if estado:
         filtros.append("i.estado = %s"); params.append(estado)
@@ -273,6 +275,10 @@ def filtros_incidencias():
         if not tramo.isdigit():
             raise ErrorCliente("El tramo debe ser un número")
         filtros.append("i.tramo = %s"); params.append(int(tramo))
+    if cauce:
+        if not cauce.isdigit():
+            raise ErrorCliente("El cauce debe ser un número")
+        filtros.append("i.cauce = %s"); params.append(int(cauce))
 
     return filtros, params
 
@@ -281,9 +287,11 @@ def consultar_incidencias(con):
     filtros, params = filtros_incidencias()
     sql = f"""
         SELECT i.folio, i.categoria, i.estado, i.prioridad, i.fecha, i.foto_url,
-               i.tramo, i.latitud, i.longitud, t.nombre AS tramo_nombre
+               i.tramo, i.cauce, i.latitud, i.longitud, t.nombre AS tramo_nombre,
+               c.nombre AS cauce_nombre, c.tipo AS cauce_tipo
         FROM incidencia i
         LEFT JOIN tramo t ON t.id = i.tramo
+        LEFT JOIN cauce c ON c.id = i.cauce
         WHERE {' AND '.join(filtros)}
         ORDER BY i.fecha DESC
     """
@@ -389,6 +397,7 @@ def listar_incidencias():
                 "fecha": f["fecha"].isoformat(),
                 "foto_url": f["foto_url"],
                 "tramo": f["tramo"],
+                "cauce": f["cauce"],
             },
         }
         for f in filas
@@ -429,7 +438,7 @@ def url_foto_absoluta(url):
     return request.host_url.rstrip('/') + url if url and url.startswith('/') else url
 
 
-def generar_kml(puntos, tramos):
+def generar_kml(puntos, tramos, cauces):
     colores = {'Detectado': 'ff3539e5', 'Programado': 'ff008cfb',
                'Limpiado': 'ffe5881e', 'Verificado': 'ff47a043'}
     partes = ['<?xml version="1.0" encoding="UTF-8"?>',
@@ -449,7 +458,8 @@ def generar_kml(puntos, tramos):
             descripcion = '<br/>'.join(f'{etiqueta}: {escape(str(valor or "Sin dato"))}' for etiqueta, valor in (
                 ('Categoría', CATEGORIAS.get(f['categoria'], f['categoria'])),
                 ('Prioridad', f['prioridad']), ('Estado', f['estado']),
-                ('Fecha', f['fecha'].strftime('%d/%m/%Y')), ('Tramo', f['tramo_nombre'])))
+                ('Fecha', f['fecha'].strftime('%d/%m/%Y')), ('Tramo', f['tramo_nombre']),
+                ('Cauce', f['cauce_nombre'])))
             if foto:
                 descripcion += '<br/><img src="' + escape(foto, {'"': '&quot;'}) + '" />'
             partes.append(f'<Placemark><name>{escape(f["folio"])}</name><description>{escape(descripcion)}</description>'
@@ -460,6 +470,12 @@ def generar_kml(puntos, tramos):
     for t in tramos:
         coords = ' '.join(f'{float(c[0])},{float(c[1])},0' for c in t['geom']['coordinates'])
         partes.append(f'<Placemark><name>{escape(t["nombre"])}</name><styleUrl>#tramo</styleUrl>'
+                      f'<LineString><coordinates>{coords}</coordinates></LineString></Placemark>')
+    partes.append('</Folder><Folder><name>Cauces</name>')
+    for c in cauces:
+        coords = ' '.join(f'{float(p[0])},{float(p[1])},0' for p in c['geom']['coordinates'])
+        partes.append(f'<Placemark><name>{escape(c["nombre"])}</name>'
+                      f'<description>{escape(c["tipo"])}</description>'
                       f'<LineString><coordinates>{coords}</coordinates></LineString></Placemark>')
     partes.append('</Folder></Document></kml>')
     return ''.join(partes)
@@ -473,15 +489,19 @@ def exportar_mapa():
     with conectar() as con:
         puntos = consultar_incidencias(con)
         tramos = con.execute('SELECT nombre, ST_AsGeoJSON(geometria)::json AS geom FROM tramo ORDER BY id').fetchall()
+        cauces = con.execute('SELECT id, nombre, tipo, ST_AsGeoJSON(geometria)::json AS geom FROM cauce ORDER BY id').fetchall()
     if formato == 'kml':
-        contenido = generar_kml(puntos, tramos)
+        contenido = generar_kml(puntos, tramos, cauces)
         mimetype = 'application/vnd.google-earth.kml+xml'
     else:
         features = [{'type': 'Feature', 'geometry': {'type': 'Point', 'coordinates': [float(f['longitud']), float(f['latitud'])]},
                      'properties': {'folio': f['folio'], 'categoria_nombre': CATEGORIAS.get(f['categoria'], f['categoria']),
                                     'estado': f['estado'], 'prioridad': f['prioridad'], 'fecha': f['fecha'].isoformat(),
-                                    'tramo': f['tramo_nombre'], 'foto_url': url_foto_absoluta(f['foto_url'])}} for f in puntos]
+                                     'tramo': f['tramo_nombre'], 'cauce': f['cauce'],
+                                     'cauce_nombre': f['cauce_nombre'], 'cauce_tipo': f['cauce_tipo'],
+                                     'foto_url': url_foto_absoluta(f['foto_url'])}} for f in puntos]
         features += [{'type': 'Feature', 'geometry': t['geom'], 'properties': {'tipo': 'tramo', 'nombre': t['nombre']}} for t in tramos]
+        features += [{'type': 'Feature', 'geometry': c['geom'], 'properties': {'grupo': 'Cauces', 'id': c['id'], 'tipo': c['tipo'], 'nombre': c['nombre']}} for c in cauces]
         contenido = json.dumps({'type': 'FeatureCollection', 'features': features}, ensure_ascii=False)
         mimetype = 'application/geo+json'
     respuesta = Response(contenido, mimetype=mimetype)
@@ -500,10 +520,12 @@ def detalle_incidencia(folio):
         inc = con.execute(
             """
             SELECT i.folio, i.categoria, i.descripcion, i.foto_url, i.latitud, i.longitud,
-                   i.tramo, t.nombre AS tramo_nombre, i.prioridad, i.estado, i.origen, i.fecha,
+                   i.tramo, t.nombre AS tramo_nombre, i.cauce, c.nombre AS cauce_nombre,
+                   c.tipo AS cauce_tipo, i.prioridad, i.estado, i.origen, i.fecha,
                    u.nombre AS registrado_por
             FROM incidencia i
             LEFT JOIN tramo t ON t.id = i.tramo
+            LEFT JOIN cauce c ON c.id = i.cauce
             LEFT JOIN usuario u ON u.id = i.registrado_por
             WHERE i.folio = %s
             """,
@@ -533,6 +555,9 @@ def detalle_incidencia(folio):
         "longitud": float(inc["longitud"]),
         "tramo": inc["tramo"],
         "tramo_nombre": inc["tramo_nombre"],
+        "cauce": inc["cauce"],
+        "cauce_nombre": inc["cauce_nombre"],
+        "cauce_tipo": inc["cauce_tipo"],
         "prioridad": inc["prioridad"],
         "estado": inc["estado"],
         "fecha": inc["fecha"].isoformat(),
@@ -589,6 +614,23 @@ def listar_tramos():
     })
 
 
+@app.get("/api/mapa/cauces")
+def listar_cauces():
+    with conectar() as con:
+        filas = con.execute("""
+            SELECT c.id, c.nombre, c.tipo, ST_AsGeoJSON(c.geometria)::json AS geom,
+                   COUNT(i.folio) FILTER (WHERE i.estado IN ('Detectado', 'Programado')) AS puntos_pendientes
+            FROM cauce c LEFT JOIN incidencia i ON i.cauce = c.id
+            GROUP BY c.id ORDER BY c.id
+        """).fetchall()
+    return jsonify({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "geometry": f["geom"],
+         "properties": {"id": f["id"], "nombre": f["nombre"], "tipo": f["tipo"],
+                        "puntos_pendientes": f["puntos_pendientes"]}}
+        for f in filas
+    ]})
+
+
 @app.get("/api/fotos/<int:foto_id>")
 def ver_foto(foto_id):
     with conectar() as con:
@@ -637,13 +679,20 @@ def crear_incidencia(u):
                    LIMIT 1""",
                 (lng, lat, DISTANCIA_MAX_TRAMO_M, lng, lat),
             ).fetchone()
+            cauce = con.execute(
+                """SELECT id FROM cauce
+                   WHERE ST_DWithin(geometria::geography, ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography, %s)
+                   ORDER BY geometria::geography <-> ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography, id
+                   LIMIT 1""",
+                (lng, lat, DISTANCIA_MAX_CAUCE_M, lng, lat),
+            ).fetchone()
             foto_url = guardar_foto(con, datos["foto"], u["id"])
             con.execute(
                 """INSERT INTO incidencia (folio, categoria, descripcion, foto_url, latitud, longitud,
-                                          tramo, prioridad, estado, origen, registrado_por)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'Detectado', 'recorrido', %s)""",
+                                          tramo, cauce, prioridad, estado, origen, registrado_por)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'Detectado', 'recorrido', %s)""",
                 (folio, categoria, descripcion, foto_url, round(lat, 6), round(lng, 6),
-                 tramo["id"] if tramo else None, prioridad, u["id"]),
+                 tramo["id"] if tramo else None, cauce["id"] if cauce else None, prioridad, u["id"]),
             )
             con.execute(
                 """INSERT INTO historial_estado (folio_incidencia, estado, usuario, comentario, foto_url)

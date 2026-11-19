@@ -58,6 +58,9 @@
     <label>Tramo
       <select id="f-tramo"><option value="">Todos</option></select>
     </label>
+    <label>Cauce
+      <select id="f-cauce"><option value="">Todos</option></select>
+    </label>
     <label>Desde <input id="f-desde" type="date"></label>
     <label>Hasta <input id="f-hasta" type="date"></label>
     <div class="panel-acciones">
@@ -84,6 +87,7 @@
   <div class="controles">
     <button id="btn-agregar" class="ctrl ctrl-agregar" title="Agregar punto" hidden>＋<span>Agregar</span></button>
     <button id="btn-tramos" class="ctrl activo" aria-pressed="true" title="Mostrar u ocultar tramos">〰️<span>Tramos</span></button>
+    <button id="btn-cauces" class="ctrl activo" aria-pressed="true" title="Mostrar u ocultar cauces">💧<span>Cauces</span></button>
     <button id="btn-ubicacion" class="ctrl" title="Mi ubicación">📍<span>Yo</span></button>
   </div>
 
@@ -92,6 +96,8 @@
     <span><i class="punto programado"></i>Programado</span>
     <span><i class="punto limpiado"></i>Limpiado</span>
     <span><i class="punto verificado"></i>Verificado</span>
+    <span><i class="linea-rio"></i>Río</span>
+    <span><i class="linea-arroyo"></i>Arroyo</span>
     <strong id="total-puntos" class="total"></strong>
   </div>
 

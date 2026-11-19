@@ -137,6 +137,8 @@ button { cursor: pointer; }
   padding: 8px 10px; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .78rem; align-items: center;
 }
 .leyenda span { display: inline-flex; align-items: center; gap: 5px; }
+.linea-rio, .linea-arroyo { display: inline-block; width: 22px; border-top: 4px solid #1E6FB8; }
+.linea-arroyo { border-top: 3px dashed #3FA7D6; }
 .punto { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
 .punto.detectado { background: var(--detectado); }
 .punto.programado { background: var(--programado); }
