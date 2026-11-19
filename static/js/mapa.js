@@ -396,6 +396,7 @@
   }
 
   // ---------- Cauces ----------
+  const pantallaMovil = window.matchMedia('(max-width: 599px)');
   let limitesCauces = L.latLngBounds([]);
   let limitesArroyos = L.latLngBounds([]);
 
@@ -440,13 +441,14 @@
           limitesCauces.extend(capa.getBounds());
           if (p.tipo === 'Arroyo') limitesArroyos.extend(capa.getBounds());
           const cuarto = puntoCuarto(f.geometry.coordinates);
-          if (cuarto) {
+          if (cuarto && !pantallaMovil.matches) {
             L.tooltip({
               permanent: true, direction: p.tipo === 'Río' ? 'right' : 'center',
               offset: p.tipo === 'Río' ? [12, 0] : [0, 0], className: 'etiqueta-cauce',
             }).setLatLng(cuarto).setContent(esc(p.nombre)).addTo(capaCauces);
           }
-          capa.bindTooltip(`${esc(p.nombre)} · ${esc(p.tipo)} · ${p.puntos_pendientes} pendientes`);
+          capa.bindTooltip(`${esc(p.nombre)} · ${esc(p.tipo)} · ${p.puntos_pendientes} pendientes`,
+            pantallaMovil.matches ? { sticky: false, className: 'etiqueta-cauce' } : {});
           capa.on('click', (e) => { if (!modoAgregar) capa.openTooltip(e.latlng); });
         },
       }).addTo(capaCauces);
@@ -488,12 +490,17 @@
           const p = f.properties;
           limitesTramos.extend(capa.getBounds());
           opciones.push(`<option value="${p.id}">${esc(p.nombre)}</option>`);
-          // Etiqueta al inicio del tramo para no tapar los puntos
-          const inicio = f.geometry.coordinates[0];
-          L.tooltip({ permanent: true, direction: 'top', offset: [0, -28], className: 'etiqueta-tramo' })
-            .setLatLng([inicio[1], inicio[0]])
-            .setContent(`${esc(p.nombre)}<br>${p.pendientes} pendiente${p.pendientes === 1 ? '' : 's'}`)
-            .addTo(capaTramos);
+          const etiqueta = `${esc(p.nombre)}<br>${p.pendientes} pendiente${p.pendientes === 1 ? '' : 's'}`;
+          if (pantallaMovil.matches) {
+            capa.bindTooltip(etiqueta, { sticky: false, className: 'etiqueta-tramo' });
+          } else {
+            // Etiqueta al inicio del tramo para no tapar los puntos
+            const inicio = f.geometry.coordinates[0];
+            L.tooltip({ permanent: true, direction: 'top', offset: [0, -28], className: 'etiqueta-tramo' })
+              .setLatLng([inicio[1], inicio[0]])
+              .setContent(etiqueta)
+              .addTo(capaTramos);
+          }
           capa.on('click', () => {
             if (modoAgregar) return;
             campos.tramo.value = String(p.id);
@@ -507,6 +514,11 @@
       avisar('No se pudieron cargar los tramos del río', true);
     }
   }
+
+  pantallaMovil.addEventListener('change', () => {
+    cargarTramos();
+    cargarCauces();
+  });
 
   $('btn-tramos').addEventListener('click', (ev) => {
     const btn = ev.currentTarget;
