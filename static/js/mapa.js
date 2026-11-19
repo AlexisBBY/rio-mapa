@@ -399,17 +399,17 @@
   let limitesCauces = L.latLngBounds([]);
   let limitesArroyos = L.latLngBounds([]);
 
-  // Punto a mitad de la longitud de la línea, no del número de vértices.
-  function puntoMedio(coordenadas) {
+  // Punto al 25 % de la longitud de la línea, no del número de vértices.
+  function puntoCuarto(coordenadas) {
     if (!coordenadas.length) return null;
     const longitudes = coordenadas.slice(1).map((p, i) => (
       Math.hypot(p[0] - coordenadas[i][0], p[1] - coordenadas[i][1])
     ));
-    const mitad = longitudes.reduce((total, longitud) => total + longitud, 0) / 2;
+    const cuarto = longitudes.reduce((total, longitud) => total + longitud, 0) / 4;
     let recorrido = 0;
     for (let i = 0; i < longitudes.length; i++) {
-      if (recorrido + longitudes[i] >= mitad && longitudes[i] > 0) {
-        const proporcion = (mitad - recorrido) / longitudes[i];
+      if (recorrido + longitudes[i] >= cuarto && longitudes[i] > 0) {
+        const proporcion = (cuarto - recorrido) / longitudes[i];
         const a = coordenadas[i];
         const b = coordenadas[i + 1];
         return [a[1] + (b[1] - a[1]) * proporcion, a[0] + (b[0] - a[0]) * proporcion];
@@ -439,10 +439,12 @@
           opciones.push(`<option value="${p.id}">${esc(p.nombre)} · ${esc(p.tipo)}</option>`);
           limitesCauces.extend(capa.getBounds());
           if (p.tipo === 'Arroyo') limitesArroyos.extend(capa.getBounds());
-          const medio = puntoMedio(f.geometry.coordinates);
-          if (medio) {
-            L.tooltip({ permanent: true, direction: 'center', className: 'etiqueta-cauce' })
-              .setLatLng(medio).setContent(esc(p.nombre)).addTo(capaCauces);
+          const cuarto = puntoCuarto(f.geometry.coordinates);
+          if (cuarto) {
+            L.tooltip({
+              permanent: true, direction: p.tipo === 'Río' ? 'right' : 'center',
+              offset: p.tipo === 'Río' ? [12, 0] : [0, 0], className: 'etiqueta-cauce',
+            }).setLatLng(cuarto).setContent(esc(p.nombre)).addTo(capaCauces);
           }
           capa.bindTooltip(`${esc(p.nombre)} · ${esc(p.tipo)} · ${p.puntos_pendientes} pendientes`);
           capa.on('click', (e) => { if (!modoAgregar) capa.openTooltip(e.latlng); });
@@ -459,7 +461,9 @@
     if (visible) mapa.removeLayer(capaCauces);
     else {
       mapa.addLayer(capaCauces);
-      if (limitesCauces.isValid()) mapa.flyToBounds(limitesCauces, { padding: [30, 30] });
+      if (limitesCauces.isValid()) mapa.flyToBounds(limitesCauces, {
+        paddingTopLeft: [30, 30], paddingBottomRight: [30, 80],
+      });
     }
     ev.currentTarget.classList.toggle('activo', !visible);
     ev.currentTarget.setAttribute('aria-pressed', String(!visible));
@@ -870,7 +874,9 @@
       const limites = L.latLngBounds([]);
       if (limitesTramos.isValid()) limites.extend(limitesTramos);
       if (limitesArroyos.isValid()) limites.extend(limitesArroyos);
-      if (limites.isValid()) mapa.fitBounds(limites, { padding: [24, 24] });
+      if (limites.isValid()) mapa.fitBounds(limites, {
+        paddingTopLeft: [30, 30], paddingBottomRight: [30, 80],
+      });
     }
     await cargarPuntos(false);
     // Permite abrir un punto directo con ?folio=INC-0012 (útil para el QR o el portal)
