@@ -6,14 +6,8 @@
   const CENTRO = [19.8531, -99.3478]; // Santa María Quelites, Tepeji del Río, Hgo.
   const ZOOM_INICIAL = 15;
   const API = '/api/mapa';
-  const ROLES_LOGIN = [
-    { rol: 'Coordinador', correo: 'coordinacion@rio.local', icono: '🧭' },
-    { rol: 'Brigadista', correo: 'brigada1@rio.local', icono: '🧹' },
-    { rol: 'Administrador', correo: 'admin@rio.local', icono: '⚙️' },
-  ];
   const ORDEN_ESTADO = ['Detectado', 'Programado', 'Limpiado', 'Verificado'];
   const COLOR_GRUPO = { Detectado: 'rojo', Programado: 'naranja', Limpiado: 'azul', Verificado: 'verde' };
-  const MAX_FOTO = 300 * 1024; // RNF-02
   const TEXTO_ACCION = {
     Programado: 'Programar jornada',
     Limpiado: 'Marcar como limpiado',
@@ -37,94 +31,9 @@
   const puedeEditar = () => !vistaPublica();
 
   // ---------- Utilidades ----------
-  const $ = (id) => document.getElementById(id);
-  const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const { $, esc, avisar, pedir, comprimirFoto, prepararCampoFoto } = window.Comun;
   const fechaCorta = (iso) => new Date(iso).toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' });
-
-  let temporizadorAviso;
-  // Los errores se quedan en pantalla hasta que el usuario los toca
-  function avisar(texto, error = false) {
-    const el = $('aviso');
-    el.textContent = error ? `${texto} (toca para cerrar)` : texto;
-    el.classList.toggle('error', error);
-    el.classList.toggle('fijo', error);
-    el.hidden = false;
-    clearTimeout(temporizadorAviso);
-    if (!error) temporizadorAviso = setTimeout(() => { el.hidden = true; }, 3500);
-  }
-  $('aviso').addEventListener('click', (e) => { e.currentTarget.hidden = true; });
-
-  async function pedir(url, opciones = {}) {
-    const conf = { headers: { Accept: 'application/json' }, credentials: 'same-origin', ...opciones };
-    if (opciones.body !== undefined) {
-      conf.method = conf.method || 'POST';
-      conf.headers['Content-Type'] = 'application/json';
-      conf.body = JSON.stringify(opciones.body);
-    }
-    const r = await fetch(url, conf);
-    const datos = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      const e = new Error(datos.error || 'No se pudo completar la acción');
-      e.status = r.status;
-      if (r.status === 401 && usuario) { usuario = null; actualizarSesionUI(); }
-      throw e;
-    }
-    return datos;
-  }
-
   const conPublico = (url) => (FORZAR_PUBLICO ? url + (url.includes('?') ? '&' : '?') + 'publico=1' : url);
-
-  // Comprime la foto en el celular antes de enviarla (máx. 300 KB)
-  async function comprimirFoto(archivo) {
-    if (!archivo.type.startsWith('image/')) throw new Error('El archivo debe ser una imagen');
-    const url = URL.createObjectURL(archivo);
-    try {
-      const img = await new Promise((ok, mal) => {
-        const i = new Image();
-        i.onload = () => ok(i);
-        i.onerror = () => mal(new Error('No se pudo leer la foto'));
-        i.src = url;
-      });
-      let lado = 1280;
-      for (let intento = 0; intento < 8; intento++) {
-        const escala = Math.min(1, lado / Math.max(img.width, img.height));
-        const c = document.createElement('canvas');
-        c.width = Math.round(img.width * escala);
-        c.height = Math.round(img.height * escala);
-        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-        for (const calidad of [0.8, 0.65, 0.5]) {
-          const dataUrl = c.toDataURL('image/jpeg', calidad);
-          const bytes = Math.ceil((dataUrl.length - dataUrl.indexOf(',') - 1) * 3 / 4);
-          if (bytes <= MAX_FOTO) return dataUrl;
-        }
-        lado = Math.round(lado * 0.75);
-      }
-      throw new Error('No se pudo reducir la foto a 300 KB');
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  }
-
-  // Campo de foto con vista previa; devuelve una función que entrega la foto comprimida
-  function prepararCampoFoto(input, previa) {
-    let foto = null;
-    input.addEventListener('change', async () => {
-      foto = null;
-      previa.hidden = true;
-      const archivo = input.files[0];
-      if (!archivo) return;
-      try {
-        foto = await comprimirFoto(archivo);
-        previa.src = foto;
-        previa.hidden = false;
-      } catch (e) {
-        avisar(e.message, true);
-        input.value = '';
-      }
-    });
-    return () => foto;
-  }
 
   // Ajusta el alto real de la barra (cambia según el ancho del celular)
   function ajustarBarra() {
@@ -181,62 +90,6 @@
   }
 
   // ---------- Sesión ----------
-  let rolLogin = null;
-  let loginEnCurso = false;
-  function actualizarBotonLogin() {
-    $('btn-login-entrar').disabled = loginEnCurso || !$('login-correo').value.trim() || !$('login-password').value;
-  }
-  function seleccionarRol(rol, enfocar = true) {
-    rolLogin = rol;
-    for (const boton of $('login-roles').children) boton.setAttribute('aria-pressed', String(boton.dataset.rol === rol.rol));
-    $('login-correo').value = rol.correo;
-    $('login-correo-campo').hidden = true;
-    $('login-password-campo').hidden = false;
-    actualizarBotonLogin();
-    if (enfocar) $('login-password').focus();
-  }
-  for (const rol of ROLES_LOGIN) {
-    const boton = document.createElement('button');
-    boton.type = 'button';
-    boton.className = 'login-rol';
-    boton.dataset.rol = rol.rol;
-    boton.setAttribute('aria-pressed', 'false');
-    boton.textContent = `${rol.icono} ${rol.rol}`;
-    boton.addEventListener('click', async () => {
-      if (!modoDemo) { seleccionarRol(rol); return; }
-      if (loginEnCurso) return;
-      loginEnCurso = true;
-      actualizarBotonLogin();
-      $('login-error').hidden = true;
-      try {
-        usuario = await pedir('/api/auth/demo', { body: { rol: rol.rol } });
-        try { localStorage.setItem('ultimo-rol', rol.rol); } catch (e) { /* almacenamiento no disponible */ }
-        abrirLogin(false);
-        actualizarSesionUI();
-        avisar(`Entraste como ${rol.rol} (modo demo)`);
-        if (marcadorResaltado) abrirFicha(marcadorResaltado);
-      } catch (e) {
-        $('login-error').textContent = e.message;
-        $('login-error').hidden = false;
-      } finally {
-        loginEnCurso = false;
-        actualizarBotonLogin();
-      }
-    });
-    $('login-roles').appendChild(boton);
-  }
-  $('login-otro-correo').addEventListener('click', () => {
-    rolLogin = null;
-    for (const boton of $('login-roles').children) boton.setAttribute('aria-pressed', 'false');
-    $('login-correo').value = '';
-    $('login-correo-campo').hidden = false;
-    $('login-password-campo').hidden = false;
-    actualizarBotonLogin();
-    $('login-correo').focus();
-  });
-  $('login-correo').addEventListener('input', actualizarBotonLogin);
-  $('login-password').addEventListener('input', actualizarBotonLogin);
-
   function actualizarSesionUI() {
     const etiqueta = $('etiqueta-vista');
     if (usuario) {
@@ -256,54 +109,15 @@
     ajustarBarra();
   }
 
-  function abrirLogin(abrir) {
-    $('modal-login').hidden = !abrir;
-    $('login-error').hidden = true;
-    if (abrir) {
-      let ultimoRol;
-      try { ultimoRol = localStorage.getItem('ultimo-rol'); } catch (e) { /* almacenamiento no disponible */ }
-      const rol = ROLES_LOGIN.find((r) => r.rol === ultimoRol);
-      if (rol && !modoDemo) seleccionarRol(rol, false);
-      actualizarBotonLogin();
-      setTimeout(() => (rol && !modoDemo ? $('login-password') : $('login-roles').firstElementChild).focus(), 50);
-    }
-  }
-
-  $('btn-sesion').addEventListener('click', async () => {
-    if (!usuario) { abrirLogin(true); return; }
-    try { await pedir('/api/auth/logout', { body: {} }); } catch (e) { /* sin importancia */ }
-    usuario = null;
+  const sesionCompartida = Comun.iniciarSesion((nuevo, demo) => {
+    const anterior = usuario;
+    usuario = nuevo;
+    modoDemo = demo;
     actualizarSesionUI();
-    mostrarFicha(false);
-    avisar('Cerraste sesión');
+    if (anterior && !usuario) mostrarFicha(false);
+    else if (marcadorResaltado) abrirFicha(marcadorResaltado).catch(e => avisar(e.message, true));
   });
-  $('btn-login-cancelar').addEventListener('click', () => abrirLogin(false));
-  $('modal-login').addEventListener('click', (e) => { if (e.target.id === 'modal-login') abrirLogin(false); });
-
-  $('form-login').addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    loginEnCurso = true;
-    actualizarBotonLogin();
-    try {
-      usuario = await pedir('/api/auth/login', {
-        body: { correo: $('login-correo').value, password: $('login-password').value },
-      });
-      if (rolLogin) {
-        try { localStorage.setItem('ultimo-rol', rolLogin.rol); } catch (e) { /* almacenamiento no disponible */ }
-      }
-      $('login-password').value = '';
-      abrirLogin(false);
-      actualizarSesionUI();
-      avisar(`Hola, ${usuario.nombre.split(' ')[0]}`);
-      if (marcadorResaltado) abrirFicha(marcadorResaltado);
-    } catch (e) {
-      $('login-error').textContent = e.message;
-      $('login-error').hidden = false;
-    } finally {
-      loginEnCurso = false;
-      actualizarBotonLogin();
-    }
-  });
+  const abrirLogin = sesionCompartida.abrirLogin;
 
   // ---------- Filtros ----------
   $('btn-visitas').addEventListener('click', async () => {
@@ -618,7 +432,7 @@
            <figure><img src="${esc(fotoAntes)}" alt="Antes" loading="lazy"><figcaption>Antes</figcaption></figure>
            <figure><img src="${esc(fotoDespues)}" alt="Después" loading="lazy"><figcaption>Después</figcaption></figure>
          </div>`
-      : `<img class="ficha-foto" src="${esc(d.foto_url)}" alt="Foto del punto ${esc(d.folio)}" loading="lazy">`;
+      : d.foto_url ? `<img class="ficha-foto" src="${esc(d.foto_url)}" alt="Foto del punto ${esc(d.folio)}" loading="lazy">` : '';
 
     const historial = d.historial.map((h) => `
       <li class="${esc(h.estado)}">
@@ -881,12 +695,7 @@
 
   // ---------- Inicio ----------
   async function iniciar() {
-    try {
-      const sesion = await pedir('/api/auth/yo');
-      usuario = sesion.usuario;
-      modoDemo = sesion.modo_demo;
-    } catch (e) { usuario = null; }
-    actualizarSesionUI();
+    await sesionCompartida.lista;
     await Promise.all([cargarTramos(), cargarCauces()]);
     if (!folioInicial) {
       const limites = L.latLngBounds([]);
