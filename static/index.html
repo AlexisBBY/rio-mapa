@@ -10,10 +10,24 @@
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/vendor/markercluster/MarkerCluster.css">
   <link rel="stylesheet" href="/static/css/styles.css">
+<meta name="description" content="Explora los puntos del río Tepeji y conoce el estado de cada incidencia.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Río Inteligente">
+<meta property="og:title" content="Mapa del río · Río Inteligente">
+<meta property="og:description" content="Explora los puntos del río Tepeji y conoce el estado de cada incidencia.">
+<meta property="og:image" content="{{BASE_URL}}/static/img/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="es_MX">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Mapa del río · Río Inteligente">
+<meta name="twitter:description" content="Explora los puntos del río Tepeji y conoce el estado de cada incidencia.">
+<meta name="twitter:image" content="{{BASE_URL}}/static/img/og.jpg">
 </head>
 <body>
   <header class="barra">
     <div class="barra-fila">
+      <a href="/" style="color:white;white-space:nowrap">← Inicio</a>
       <h1 class="titulo">Río Inteligente<span> · Mapa</span></h1>
       <span id="etiqueta-vista" class="etiqueta" hidden></span>
       <span id="etiqueta-demo" class="etiqueta-demo" hidden>DEMO</span>
@@ -146,6 +160,7 @@
 
   <script src="/static/vendor/leaflet/leaflet.js"></script>
   <script src="/static/vendor/markercluster/leaflet.markercluster.js"></script>
+  <script src="/static/js/comun.js"></script>
   <script src="/static/js/mapa.js"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-# Río Inteligente · Módulo Mapa interactivo
+# Río Inteligente · Portal comunitario
 
 Mapa web que muestra los puntos con problemas del río de Santa María Quelites, con un color por estado, filtros, búsqueda por folio, tramos del río y una vista pública para vecinos. Con sesión iniciada, brigadistas y coordinadores pueden **registrar puntos nuevos** y **cambiar su estado** desde el mismo mapa.
 
@@ -75,7 +75,7 @@ rio-mapa/
 ## 1. Base de datos (Supabase)
 
 1. Crea un proyecto gratis en https://supabase.com y guarda la contraseña.
-2. Abre **SQL Editor**, pega y ejecuta `db/schema.sql`. Después haz lo mismo con `db/seed.sql` y finalmente `db/cauces.sql` para crear el río y asignar los puntos cargados.
+2. Abre **SQL Editor**, pega y ejecuta `db/schema.sql`. Después haz lo mismo con `db/seed.sql` y finalmente `db/cauces.sql` para crear el río y asignar los puntos cargados. En una base existente ejecuta `db/portal.sql` después de las migraciones del mapa; crea las tablas del portal, activa RLS e inserta ejemplos si no hay publicaciones. El esquema nuevo ya incluye ese SQL.
    - ¿Ya tenías la versión anterior instalada? Ejecuta `db/actualizacion_v2.sql` y `db/visitas.sql` (no borran datos). Si ya tienes la versión v2, ejecuta `db/visitas.sql`. En ambos casos ejecuta también `db/cauces.sql`.
 3. Ve a **Connect**, copia la cadena **Session pooler** y cambia `[YOUR-PASSWORD]` por tu contraseña.
 
@@ -105,9 +105,19 @@ Abre en el navegador:
 
 | Vista | URL |
 |---|---|
-| Mapa (público hasta que inicies sesión con **Entrar**) | http://localhost:5050/ |
-| Forzar vista pública aunque tengas sesión | http://localhost:5050/?publico=1 |
-| Abrir un punto directo (para QR) | http://localhost:5050/?folio=INC-0012 |
+| Inicio y feed | http://localhost:5050/ |
+| Mapa (público hasta iniciar sesión) | http://localhost:5050/mapa |
+| Quejas y consulta de reportes | http://localhost:5050/quejas |
+| Donar o ayudar | http://localhost:5050/donar |
+| Nosotros | http://localhost:5050/nosotros |
+| Forzar vista pública aunque tengas sesión | http://localhost:5050/mapa?publico=1 |
+| Abrir un punto directo (QR; el enlace antiguo redirige) | http://localhost:5050/?folio=INC-0012 |
+
+### Publicar en el feed
+
+En **Inicio**, entra como Coordinador o Administrador, pulsa **Nueva publicación** y completa el formulario. Las jornadas pueden incluir fecha y lugar; se puede fijar una publicación, editarla u ocultarla. Las fotos se comprimen antes del envío. Los visitantes solo ven el rol del autor.
+
+El formulario público permite consultar el folio de una queja sin mostrar datos de contacto. El panel de coordinación permite responderla, cambiar su estado y convertirla en punto del mapa si tiene ubicación. El límite en memoria de cinco intentos por IP y hora es por proceso y se reinicia al reiniciar el servidor; para varios procesos o protección robusta utiliza un limitador compartido.
 
 > Se usa el puerto 5050 porque en Mac el 5000 lo ocupa AirPlay.
 
@@ -115,6 +125,15 @@ Abre en el navegador:
 
 | Método | Ruta | Descripción |
 |---|---|---|
+| GET | `/api/portal/resumen` | Indicadores públicos y próxima jornada |
+| GET | `/api/feed?pagina=1&tipo=Jornada` | Publicaciones activas, diez por página; tipo opcional |
+| POST | `/api/feed` | Crear publicación; coordinador o administrador |
+| PUT, DELETE | `/api/feed/<id>` | Editar u ocultar publicación; coordinador o administrador |
+| POST | `/api/quejas` | Registrar reporte público |
+| GET | `/api/quejas/<folio>` | Consultar estado y respuesta sin datos personales |
+| GET | `/api/quejas?estado=` | Lista completa; coordinador o administrador |
+| PATCH | `/api/quejas/<folio>` | Actualizar estado y respuesta; coordinador o administrador |
+| POST | `/api/quejas/<folio>/convertir` | Crear incidencia desde queja con ubicación; coordinador o administrador |
 | GET | `/api/mapa/incidencias` | GeoJSON de puntos. Filtros: `estado`, `categoria`, `prioridad`, `tramo`, `cauce`, `desde`, `hasta` (AAAA-MM-DD), `publico=1` |
 | GET | `/api/mapa/incidencias/<folio>` | Detalle e historial. Con `publico=1` no incluye nombres |
 | GET | `/api/mapa/tramos` | GeoJSON de tramos con `pendientes` |

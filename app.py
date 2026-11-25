@@ -5,11 +5,14 @@ registrar puntos nuevos y cambiar su estado (con historial y fotos).
 """
 import base64
 import csv
+import hashlib
 import io
 import json
 import os
 import re
 import secrets
+import time
+import threading
 from datetime import date, datetime
 from functools import wraps
 from xml.sax.saxutils import escape
@@ -18,8 +21,10 @@ from zoneinfo import ZoneInfo
 import psycopg
 from psycopg.rows import dict_row
 from dotenv import load_dotenv
-from flask import Flask, Response, jsonify, redirect, request, send_from_directory, session
+from flask import Flask, Response, abort, jsonify, redirect, request, send_from_directory, session
 from werkzeug.security import check_password_hash
+from werkzeug.middleware.proxy_fix import ProxyFix
+from markupsafe import escape as escapar_html
 
 load_dotenv()
 
@@ -60,6 +65,7 @@ FIRMAS_IMAGEN = {
 }
 
 app = Flask(__name__, static_folder="static", static_url_path="/static")
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 app.json.ensure_ascii = False
 app.config.update(
     SECRET_KEY=os.getenv("SECRET_KEY") or secrets.token_hex(32),
@@ -188,14 +194,35 @@ SQL_FECHA_VERIFICADO = """
 
 # ---------------------------------------------------------------- páginas
 
+def servir_pagina(nombre):
+    with open(os.path.join(app.static_folder, nombre), encoding="utf-8") as archivo:
+        html = archivo.read()
+    return Response(html.replace("{{BASE_URL}}", str(escapar_html(request.host_url.rstrip("/")))),
+                    content_type="text/html; charset=utf-8")
+
+
 @app.get("/")
 def inicio():
-    return send_from_directory(app.static_folder, "index.html")
+    if "folio" in request.args:
+        return redirect("/mapa?" + request.query_string.decode("ascii"))
+    return servir_pagina("inicio.html")
+
+
+@app.get("/mapa")
+def pagina_mapa():
+    return servir_pagina("index.html")
+
+
+@app.get("/<pagina>")
+def pagina_portal(pagina):
+    if pagina not in ("quejas", "donar", "nosotros"):
+        abort(404)
+    return servir_pagina(pagina + ".html")
 
 
 @app.get("/reporte")
 def pagina_reporte():
-    return send_from_directory(app.static_folder, "reporte.html")
+    return servir_pagina("reporte.html")
 
 
 # ---------------------------------------------------------------- autenticación
@@ -668,6 +695,12 @@ def crear_incidencia(u):
 
     with conectar() as con:
         with con.transaction():
+            foto_url = guardar_foto(con, datos["foto"], u["id"])
+            folio = insertar_incidencia(con, categoria, descripcion, lat, lng, foto_url, prioridad, u["id"])
+    return jsonify({"folio": folio}), 201
+
+
+def insertar_incidencia(con, categoria, descripcion, lat, lng, foto_url, prioridad, usuario_id, origen="recorrido"):
             # Evita folios repetidos si dos personas registran al mismo tiempo
             con.execute("LOCK TABLE incidencia IN SHARE ROW EXCLUSIVE MODE")
             folio = con.execute(
@@ -688,20 +721,19 @@ def crear_incidencia(u):
                    LIMIT 1""",
                 (lng, lat, DISTANCIA_MAX_CAUCE_M, lng, lat),
             ).fetchone()
-            foto_url = guardar_foto(con, datos["foto"], u["id"])
             con.execute(
                 """INSERT INTO incidencia (folio, categoria, descripcion, foto_url, latitud, longitud,
                                           tramo, cauce, prioridad, estado, origen, registrado_por)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'Detectado', 'recorrido', %s)""",
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'Detectado', %s, %s)""",
                 (folio, categoria, descripcion, foto_url, round(lat, 6), round(lng, 6),
-                 tramo["id"] if tramo else None, cauce["id"] if cauce else None, prioridad, u["id"]),
+                 tramo["id"] if tramo else None, cauce["id"] if cauce else None, prioridad, origen, usuario_id),
             )
             con.execute(
                 """INSERT INTO historial_estado (folio_incidencia, estado, usuario, comentario, foto_url)
-                   VALUES (%s, 'Detectado', %s, 'Punto registrado en recorrido.', %s)""",
-                (folio, u["id"], foto_url),
+                   VALUES (%s, 'Detectado', %s, %s, %s)""",
+                (folio, usuario_id, "Punto registrado desde una queja." if origen == "reporte" else "Punto registrado en recorrido.", foto_url),
             )
-    return jsonify({"folio": folio}), 201
+            return folio
 
 
 @app.post("/api/mapa/incidencias/<folio>/estado")
@@ -741,6 +773,287 @@ def cambiar_estado(u, folio):
 
 # ---------------------------------------------------------------- otros
 
+TIPOS_FEED = ("Aviso", "Jornada", "Logro", "Noticia")
+ESTADOS_QUEJA = ("Recibida", "En revisión", "Atendida", "Descartada")
+limites_quejas = {}
+cerrojo_quejas = threading.Lock()
+
+
+@app.get("/api/portal/resumen")
+def resumen_portal():
+    with conectar() as con:
+        resumen = con.execute("""SELECT count(*) AS puntos_total,
+            count(*) FILTER (WHERE estado IN ('Detectado','Programado')) AS pendientes,
+            count(*) FILTER (WHERE estado = 'Verificado') AS verificados_total FROM incidencia""").fetchone()
+        resumen["limpiados_mes"] = con.execute("""SELECT count(DISTINCT folio_incidencia) AS total
+            FROM historial_estado WHERE estado = 'Limpiado' AND fecha >= now() - interval '30 days'""").fetchone()["total"]
+        resumen["proxima_jornada"] = con.execute("""SELECT p.id,p.titulo,p.fecha_evento,p.lugar,
+            (SELECT count(*) FROM asistencia a WHERE a.publicacion_id=p.id) AS asistentes
+            FROM publicacion p WHERE p.activa AND p.tipo='Jornada' AND p.fecha_evento > now()
+            ORDER BY p.fecha_evento LIMIT 1""").fetchone()
+    return jsonify(resumen)
+
+
+@app.get("/api/portal/avance")
+def avance_portal():
+    with conectar() as con:
+        filas = con.execute("""
+            WITH meses AS (
+                SELECT generate_series(
+                    date_trunc('month', now() AT TIME ZONE 'America/Mexico_City') - interval '5 months',
+                    date_trunc('month', now() AT TIME ZONE 'America/Mexico_City'),
+                    interval '1 month') AS mes
+            ), historia AS (
+                SELECT date_trunc('month', fecha AT TIME ZONE 'America/Mexico_City') AS mes,
+                       folio_incidencia, estado
+                FROM historial_estado WHERE estado IN ('Detectado','Limpiado')
+            )
+            SELECT to_char(m.mes, 'YYYY-MM') AS mes,
+                   count(DISTINCT h.folio_incidencia) FILTER (WHERE h.estado='Detectado') AS detectados,
+                   count(DISTINCT h.folio_incidencia) FILTER (WHERE h.estado='Limpiado') AS limpiados
+            FROM meses m LEFT JOIN historia h ON h.mes=m.mes
+            GROUP BY m.mes ORDER BY m.mes
+        """).fetchall()
+    return jsonify(filas)
+
+
+@app.get("/api/portal/antes-despues")
+def antes_despues_portal():
+    with conectar() as con:
+        filas = con.execute("""
+            SELECT i.folio, i.categoria, t.nombre AS tramo_nombre,
+                   antes.foto_url AS foto_antes, despues.foto_url AS foto_despues
+            FROM incidencia i
+            LEFT JOIN tramo t ON t.id = i.tramo
+            JOIN LATERAL (
+                SELECT foto_url FROM historial_estado
+                WHERE folio_incidencia = i.folio AND estado = 'Detectado' AND foto_url IS NOT NULL
+                ORDER BY fecha, id LIMIT 1
+            ) antes ON true
+            JOIN LATERAL (
+                SELECT foto_url, fecha FROM historial_estado
+                WHERE folio_incidencia = i.folio AND estado IN ('Limpiado','Verificado') AND foto_url IS NOT NULL
+                ORDER BY fecha DESC, id DESC LIMIT 1
+            ) despues ON true
+            WHERE i.estado IN ('Limpiado','Verificado')
+            ORDER BY despues.fecha DESC, i.folio LIMIT 6
+        """).fetchall()
+    for fila in filas:
+        fila["categoria_nombre"] = CATEGORIAS.get(fila.pop("categoria"), "Otro")
+    return jsonify(filas)
+
+
+@app.get("/api/feed")
+def feed():
+    try:
+        pagina = int(request.args.get("pagina", 1))
+        if pagina < 1 or pagina > 100000:
+            raise ValueError()
+    except ValueError:
+        raise ErrorCliente("Página no válida")
+    tipo = leer_opcion("tipo", TIPOS_FEED)
+    with conectar() as con:
+        filas = con.execute("""SELECT p.id,p.tipo,p.titulo,p.contenido,p.foto_url,p.fecha_evento,
+            p.lugar,p.fijada,p.fecha,u.rol AS autor,
+            CASE WHEN p.tipo='Jornada' THEN (SELECT count(*) FROM asistencia a WHERE a.publicacion_id=p.id) END AS asistentes
+            FROM publicacion p LEFT JOIN usuario u ON u.id=p.autor
+            WHERE p.activa AND (%s::text IS NULL OR p.tipo=%s) ORDER BY p.fijada DESC NULLS LAST,p.fecha DESC,p.id DESC
+            LIMIT 11 OFFSET %s""", (tipo, tipo, (pagina - 1) * 10)).fetchall()
+    return jsonify({"publicaciones": filas[:10], "hay_mas": len(filas) > 10})
+
+
+def huella_asistencia():
+    material = json.dumps([request.remote_addr or "", request.headers.get("User-Agent", ""),
+                           app.config["SECRET_KEY"]], ensure_ascii=False)
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+@app.route("/api/feed/<int:id>/asistir", methods=["POST", "DELETE"])
+def asistir_jornada(id):
+    datos = cuerpo_json() if request.method == "POST" and request.data else {}
+    if datos.get("nombre") is not None and not isinstance(datos["nombre"], str):
+        raise ErrorCliente("El nombre no es válido")
+    nombre = texto(datos, "nombre", 60) if datos else None
+    huella = huella_asistencia()
+    with conectar() as con:
+        jornada = con.execute("""SELECT id FROM publicacion WHERE id=%s AND tipo='Jornada'
+            AND activa AND fecha_evento > now() FOR UPDATE""", (id,)).fetchone()
+        if not jornada:
+            raise ErrorCliente("La jornada no está disponible para inscripciones", 404)
+        if request.method == "POST":
+            creada = con.execute("""INSERT INTO asistencia (publicacion_id,nombre,huella)
+                VALUES (%s,%s,%s) ON CONFLICT (publicacion_id,huella) DO NOTHING RETURNING id""",
+                (id,nombre,huella)).fetchone()
+        else:
+            con.execute("DELETE FROM asistencia WHERE publicacion_id=%s AND huella=%s", (id,huella))
+            creada = None
+        total = con.execute("SELECT count(*) AS total FROM asistencia WHERE publicacion_id=%s", (id,)).fetchone()["total"]
+    resultado = {"asistentes": total}
+    if request.method == "POST":
+        resultado["ya_registrado"] = not bool(creada)
+    return jsonify(resultado)
+
+
+@app.get("/api/feed/<int:id>/asistentes")
+@requiere_rol(COORD)
+def listar_asistentes(u, id):
+    with conectar() as con:
+        if not con.execute("SELECT id FROM publicacion WHERE id=%s AND tipo='Jornada'", (id,)).fetchone():
+            raise ErrorCliente("Jornada no encontrada", 404)
+        filas = con.execute("SELECT nombre,fecha FROM asistencia WHERE publicacion_id=%s ORDER BY fecha,id", (id,)).fetchall()
+    return jsonify(filas)
+
+
+def datos_publicacion(datos):
+    tipo = datos.get("tipo")
+    if tipo not in TIPOS_FEED:
+        raise ErrorCliente("Tipo no válido")
+    titulo = texto(datos, "titulo", 120, True)
+    contenido = texto(datos, "contenido", 10000, True)
+    lugar = texto(datos, "lugar", 120)
+    fecha = datos.get("fecha_evento") or None
+    if fecha:
+        try:
+            fecha = datetime.fromisoformat(fecha.replace("Z", "+00:00"))
+            if fecha.tzinfo is None:
+                fecha = fecha.replace(tzinfo=ZoneInfo("America/Mexico_City"))
+        except (ValueError, TypeError, AttributeError):
+            raise ErrorCliente("Fecha de jornada no válida")
+    if tipo != "Jornada":
+        fecha, lugar = None, None
+    return tipo, titulo, contenido, fecha, lugar, bool(datos.get("fijada"))
+
+
+@app.post("/api/feed")
+@requiere_rol(COORD)
+def crear_publicacion(u):
+    datos = cuerpo_json()
+    tipo, titulo, contenido, fecha, lugar, fijada = datos_publicacion(datos)
+    with conectar() as con:
+        foto = guardar_foto(con, datos.get("foto"), u["id"])
+        fila = con.execute("""INSERT INTO publicacion (tipo,titulo,contenido,fecha_evento,lugar,fijada,foto_url,autor)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (tipo,titulo,contenido,fecha,lugar,fijada,foto,u["id"])).fetchone()
+    return jsonify(fila), 201
+
+
+@app.put("/api/feed/<int:id>")
+@requiere_rol(COORD)
+def editar_publicacion(u, id):
+    datos = cuerpo_json()
+    tipo, titulo, contenido, fecha, lugar, fijada = datos_publicacion(datos)
+    with conectar() as con:
+        foto = guardar_foto(con, datos.get("foto"), u["id"])
+        fila = con.execute("""UPDATE publicacion SET tipo=%s,titulo=%s,contenido=%s,fecha_evento=%s,
+            lugar=%s,fijada=%s,foto_url=COALESCE(%s,foto_url) WHERE id=%s AND activa RETURNING id""",
+            (tipo,titulo,contenido,fecha,lugar,fijada,foto,id)).fetchone()
+        if not fila:
+            raise ErrorCliente("Publicación no encontrada", 404)
+    return jsonify(fila)
+
+
+@app.delete("/api/feed/<int:id>")
+@requiere_rol(COORD)
+def ocultar_publicacion(u, id):
+    with conectar() as con:
+        fila = con.execute("UPDATE publicacion SET activa=false WHERE id=%s AND activa RETURNING id", (id,)).fetchone()
+        if not fila:
+            raise ErrorCliente("Publicación no encontrada", 404)
+    return jsonify({"ok": True})
+
+
+@app.post("/api/quejas")
+def crear_queja():
+    datos = cuerpo_json()
+    if datos.get("sitio_web"):
+        return jsonify({"folio": "QJ-0000"}), 201
+    ahora = time.monotonic()
+    with cerrojo_quejas:
+        for ip in list(limites_quejas):
+            limites_quejas[ip] = [t for t in limites_quejas[ip] if ahora - t < 3600]
+            if not limites_quejas[ip]:
+                del limites_quejas[ip]
+        ip = request.remote_addr or "desconocida"
+        if len(limites_quejas.get(ip, [])) >= 5:
+            raise ErrorCliente("Intenta más tarde", 429)
+        limites_quejas.setdefault(ip, []).append(ahora)
+    categoria = datos.get("categoria")
+    if categoria not in CATEGORIAS:
+        raise ErrorCliente("Elige una categoría")
+    descripcion = texto(datos, "descripcion", 1000, True)
+    if len(descripcion) < 10:
+        raise ErrorCliente("La descripción debe tener al menos 10 caracteres")
+    nombre, contacto = texto(datos, "nombre", 80), texto(datos, "contacto", 120)
+    lat, lng = datos.get("latitud"), datos.get("longitud")
+    if lat is not None or lng is not None:
+        try:
+            lat, lng = float(lat), float(lng)
+            if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+                raise ValueError()
+        except (ValueError, TypeError):
+            raise ErrorCliente("Las coordenadas no son válidas")
+    with conectar() as con:
+        con.execute("LOCK TABLE queja IN SHARE ROW EXCLUSIVE MODE")
+        n = con.execute("SELECT COALESCE(max(substring(folio FROM 4)::int),0)+1 AS n FROM queja").fetchone()["n"]
+        if n > 9999:
+            raise ErrorCliente("No hay folios disponibles", 503)
+        folio = f"QJ-{n:04d}"
+        foto = guardar_foto(con, datos.get("foto"), None)
+        con.execute("""INSERT INTO queja (folio,categoria,descripcion,latitud,longitud,foto_url,nombre,contacto)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""", (folio,categoria,descripcion,lat,lng,foto,nombre,contacto))
+    return jsonify({"folio": folio}), 201
+
+
+@app.get("/api/quejas/<folio>")
+def consultar_queja(folio):
+    with conectar() as con:
+        fila = con.execute("SELECT folio,categoria,estado,respuesta,fecha FROM queja WHERE folio=%s", (folio.upper(),)).fetchone()
+    if not fila:
+        raise ErrorCliente("Queja no encontrada", 404)
+    return jsonify(fila)
+
+
+@app.get("/api/quejas")
+@requiere_rol(COORD)
+def listar_quejas(u):
+    estado = leer_opcion("estado", ESTADOS_QUEJA)
+    with conectar() as con:
+        filas = con.execute("SELECT * FROM queja WHERE (%s::text IS NULL OR estado=%s) ORDER BY fecha DESC,id DESC", (estado, estado)).fetchall()
+    return jsonify(filas)
+
+
+@app.patch("/api/quejas/<folio>")
+@requiere_rol(COORD)
+def actualizar_queja(u, folio):
+    datos = cuerpo_json()
+    estado = datos.get("estado")
+    if estado not in ESTADOS_QUEJA:
+        raise ErrorCliente("Estado no válido")
+    respuesta = texto(datos, "respuesta", 2000)
+    with conectar() as con:
+        fila = con.execute("UPDATE queja SET estado=%s,respuesta=%s WHERE folio=%s RETURNING folio", (estado,respuesta,folio.upper())).fetchone()
+    if not fila:
+        raise ErrorCliente("Queja no encontrada", 404)
+    return jsonify(fila)
+
+
+@app.post("/api/quejas/<folio>/convertir")
+@requiere_rol(COORD)
+def convertir_queja(u, folio):
+    with conectar() as con:
+        q = con.execute("SELECT * FROM queja WHERE folio=%s FOR UPDATE", (folio.upper(),)).fetchone()
+        if not q:
+            raise ErrorCliente("Queja no encontrada", 404)
+        if q["folio_incidencia"]:
+            raise ErrorCliente("La queja ya fue convertida", 409)
+        if q["latitud"] is None or q["longitud"] is None:
+            raise ErrorCliente("La queja necesita ubicación")
+        f = insertar_incidencia(con, q["categoria"], q["descripcion"], float(q["latitud"]), float(q["longitud"]),
+                              q["foto_url"], "Alta" if q["categoria"] == "DES" else "Media", u["id"], "reporte")
+        con.execute("UPDATE queja SET folio_incidencia=%s,estado='En revisión' WHERE folio=%s", (f, folio.upper()))
+    return jsonify({"folio_incidencia": f})
+
+
 @app.get("/api/salud")
 def salud():
     with conectar() as con:
@@ -768,7 +1081,7 @@ def error_bd(e):
 def no_encontrado(e):
     if request.path.startswith("/api/"):
         return jsonify({"error": "Ruta no encontrada"}), 404
-    return e
+    return servir_pagina("404.html"), 404
 
 
 @app.errorhandler(Exception)

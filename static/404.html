@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0F6E56">
+  <meta name="robots" content="noindex">
+  <title>Página no encontrada · Río Inteligente</title>
+  <link rel="icon" href="/static/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&family=Rubik:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3/dist/tabler-icons.min.css">
+  <link rel="stylesheet" href="/static/css/styles.css">
+  <link rel="stylesheet" href="/static/css/portal.css">
+</head>
+<body class="portal" data-pagina="404">
+  <header class="portal-header">
+    <a class="marca" href="/"><img src="/static/favicon.svg" alt=""> Río Inteligente</a>
+    <button id="btn-sesion" class="btn-sesion" type="button">Entrar</button>
+    <button id="menu-portal" type="button" aria-label="Abrir menú" aria-controls="menu-movil" aria-expanded="false"><i class="ti ti-menu-2" aria-hidden="true"></i></button>
+    <nav class="portal-nav" aria-label="Navegación principal">
+      <a href="/">Inicio</a><a href="/mapa">Mapa</a><a href="/quejas">Quejas</a><a href="/donar">Donar</a><a href="/nosotros">Nosotros</a>
+    </nav>
+    <nav id="menu-movil" aria-label="Menú" hidden>
+      <a href="/">Inicio</a><a href="/mapa">Mapa</a><a href="/quejas">Quejas</a><a href="/donar">Donar</a><a href="/nosotros">Nosotros</a>
+    </nav>
+  </header>
+  <main id="contenido">
+    <section class="cabecera-pagina">
+      <div class="contenedor">
+        <span class="eyebrow">Río Inteligente · 404</span>
+        <h1>No encontramos esta página</h1>
+        <p>Parece que este camino no lleva al río.</p>
+      </div>
+      <svg class="onda" viewBox="0 0 1440 85" preserveAspectRatio="none" aria-hidden="true"><path d="M0 55C235 5 420 88 700 47S1160 15 1440 50V85H0Z"/></svg>
+    </section>
+    <section class="contenedor seccion error-pagina">
+      <i class="ti ti-map-off" aria-hidden="true"></i>
+      <h2>Volvamos al camino</h2>
+      <p>La página puede haber cambiado de dirección o ya no estar disponible.</p>
+      <div class="error-pagina-acciones">
+        <a class="boton" href="/"><i class="ti ti-home" aria-hidden="true"></i> Ir al inicio</a>
+        <a class="boton boton-calido" href="/mapa"><i class="ti ti-map-2" aria-hidden="true"></i> Ver mapa del río</a>
+      </div>
+    </section>
+  </main>
+  <footer id="pie-portal"></footer>
+  <div id="aviso" class="aviso" role="status" aria-live="polite" hidden></div>
+  <div id="modal-login" class="modal" hidden>
+    <form id="form-login" class="modal-caja">
+      <h2>Iniciar sesión</h2><p>Solo para brigadistas, coordinadores y administradores.</p>
+      <div id="login-roles" class="login-roles"></div>
+      <button id="login-otro-correo" type="button" class="login-otro-correo">Usar otro correo</button>
+      <label id="login-correo-campo" hidden>Correo<input id="login-correo" type="email" autocomplete="username" required></label>
+      <label id="login-password-campo" hidden>Contraseña<input id="login-password" type="password" autocomplete="current-password" required></label>
+      <p id="login-error" class="error-form" hidden></p>
+      <div class="panel-acciones"><button id="btn-login-cancelar" type="button" class="btn-secundario">Cancelar</button><button id="btn-login-entrar" type="submit" class="btn-primario">Entrar</button></div>
+    </form>
+  </div>
+  <script src="/static/js/comun.js"></script>
+  <script src="/static/js/portal.js"></script>
+</body>
+</html>
