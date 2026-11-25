@@ -247,9 +247,13 @@ body.portal { --profundo:#10372f; --crema:#f5f7f2; --rio:#1e6fb8; --aqua:#3fa7d6
 .nosotros-rejilla h3 { font-size:1.1rem; margin:12px 0; }
 .recorrido { margin-top:28px; background:white; border-radius:20px; padding:20px; overflow-x:auto; }
 .recorrido svg { display:block; width:100%; min-width:600px; font-family:"Public Sans",sans-serif; }
-.equipo { display:flex; gap:14px; align-items:center; }.equipo p { margin:0; }
+.equipo { display:flex; gap:14px; align-items:center; }.equipo p { margin:0; color:#71847b; font-size:.85rem; }
 .avatar-equipo { display:grid; place-items:center; width:52px; height:52px; border-radius:50%; background:#d6ebe0; color:#0f6e56; font-weight:700; }
+.avatar-equipo { flex:none; }
 .fuentes { margin-top:35px; font-size:.78rem; color:#71847b; }.fuentes a { color:#49665b; }
+@media (min-width:600px) and (max-width:999px) {
+ .nosotros-rejilla.equipo-rejilla { grid-template-columns:repeat(2,1fr); }
+}
 @media (min-width:760px) {
  .portal .asistencia-oscura .asistencia-boton { width:auto; }
  .nosotros-cifras { grid-template-columns:repeat(3,1fr); }
