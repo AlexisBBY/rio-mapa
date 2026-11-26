@@ -985,6 +985,8 @@ def crear_queja():
         raise ErrorCliente("La descripción debe tener al menos 10 caracteres")
     nombre, contacto = texto(datos, "nombre", 80), texto(datos, "contacto", 120)
     lat, lng = datos.get("latitud"), datos.get("longitud")
+    if categoria == "BAS" and (lat is None or lng is None):
+        raise ErrorCliente("Marca la ubicación de la basura en el mapa")
     if lat is not None or lng is not None:
         try:
             lat, lng = float(lat), float(lng)
@@ -999,15 +1001,19 @@ def crear_queja():
             raise ErrorCliente("No hay folios disponibles", 503)
         folio = f"QJ-{n:04d}"
         foto = guardar_foto(con, datos.get("foto"), None)
-        con.execute("""INSERT INTO queja (folio,categoria,descripcion,latitud,longitud,foto_url,nombre,contacto)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""", (folio,categoria,descripcion,lat,lng,foto,nombre,contacto))
-    return jsonify({"folio": folio}), 201
+        incidencia = None
+        if lat is not None and lng is not None:
+            incidencia = insertar_incidencia(con, categoria, descripcion, lat, lng, foto,
+                                             "Alta" if categoria == "DES" else "Media", None, "reporte")
+        con.execute("""INSERT INTO queja (folio,categoria,descripcion,latitud,longitud,foto_url,nombre,contacto,folio_incidencia)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""", (folio,categoria,descripcion,lat,lng,foto,nombre,contacto,incidencia))
+    return jsonify({"folio": folio, "folio_incidencia": incidencia}), 201
 
 
 @app.get("/api/quejas/<folio>")
 def consultar_queja(folio):
     with conectar() as con:
-        fila = con.execute("SELECT folio,categoria,estado,respuesta,fecha FROM queja WHERE folio=%s", (folio.upper(),)).fetchone()
+        fila = con.execute("SELECT folio,categoria,estado,respuesta,fecha,folio_incidencia FROM queja WHERE folio=%s", (folio.upper(),)).fetchone()
     if not fila:
         raise ErrorCliente("Queja no encontrada", 404)
     return jsonify(fila)

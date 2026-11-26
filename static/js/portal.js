@@ -236,7 +236,7 @@
         const enlace = location.origin + '/#feed';
         const whatsapp = 'https://wa.me/?text=' + encodeURIComponent(`${p.titulo}\n${enlace}`);
         return `<article class="feed-tarjeta revelar ${p.fijada ? 'feed-destacada' : ''}">
-          ${p.foto_url ? `<img class="feed-imagen" loading="lazy" src="${esc(p.foto_url)}" alt="Foto de la publicación">` : `<div class="feed-ilustracion ${esc(p.tipo)}" aria-hidden="true"><svg viewBox="0 0 400 225" preserveAspectRatio="none"><path d="M0 165 Q100 105 200 165 T400 150 V225 H0Z" fill="white" fill-opacity=".09"/><circle cx="340" cy="35" r="85" fill="white" fill-opacity=".08"/></svg><i class="ti ti-${iconosTipo[p.tipo] || 'news'}"></i></div>`}
+          ${p.foto_url ? `<img class="feed-imagen" loading="lazy" src="${esc(p.foto_url)}" alt="Foto de la publicación">` : '<img class="feed-imagen" loading="lazy" src="/static/img/ejemplo/feed-jornada.svg" alt="Ilustración de un río y su comunidad">'}
           <div class="feed-cuerpo"><div class="feed-meta"><span class="tipo ${esc(p.tipo)}">${esc(p.tipo)}</span><small>${p.fijada ? '<i class="ti ti-pinned"></i> Fijada · ' : ''}${esc(relativa(p.fecha))}</small></div><h3>${esc(p.titulo)}</h3>
           ${p.autor ? `<small class="feed-autor">${esc(p.autor)}</small>` : ''}<p class="contenido-recortado">${esc(p.contenido)}</p><button class="enlace-texto" type="button" data-ver aria-expanded="false" hidden>Leer más</button>
           ${p.tipo === 'Jornada' ? `<div class="feed-evento"><span><i class="ti ti-calendar-event"></i> ${esc(fecha(p.fecha_evento))}</span><span><i class="ti ti-map-pin"></i> ${esc(p.lugar || 'Lugar por confirmar')}</span></div>${asistenciaHTML(p)}` : ''}
@@ -297,13 +297,29 @@
     main.innerHTML = `${tituloPagina('Reportar un problema','Cuéntanos qué sucede. No necesitas iniciar sesión.')}<div class="contenedor contenido-pagina"><form id="form-queja" class="tarjeta">
       <label>Categoría<select name="categoria" required>${categorias}</select></label><label>Descripción<textarea name="descripcion" minlength="10" maxlength="1000" required></textarea></label>
       <label>Foto opcional<input type="file" id="queja-foto" accept="image/*"></label><img id="queja-previa" class="foto-previa" alt="Vista previa" hidden>
-      <p>Ubicación opcional: usa tu ubicación o toca el mapa y arrastra el marcador para ajustar el punto.</p><button id="ubicacion" class="accion" type="button">Usar mi ubicación</button><div id="mini-mapa"></div><p id="coords">Sin ubicación</p><button id="quitar-ubicacion" type="button">Quitar ubicación</button>
+      <p>El minimapa muestra los reportes registrados. Para reportar basura, indica la ubicación: usa tu ubicación o toca el mapa y arrastra el marcador. En otras categorías es opcional. Los reportes con ubicación aparecen en el mapa público junto con su descripción y foto; no incluyas datos personales en ellos.</p><button id="ubicacion" class="accion" type="button">Usar mi ubicación</button><div id="mini-mapa"></div><p id="coords">Sin ubicación seleccionada para el nuevo reporte</p><button id="quitar-ubicacion" type="button">Quitar ubicación</button>
       <label>Nombre (opcional)<input name="nombre" maxlength="80"></label><label>Contacto (opcional)<input name="contacto" maxlength="120"></label><small>Estos datos solo los verá el coordinador.</small>
       <label class="trampa" aria-hidden="true">Sitio web<input name="sitio_web" tabindex="-1" autocomplete="off"></label><p><button class="accion">Enviar reporte</button></p></form>
       <div id="resultado-queja" class="tarjeta" hidden></div><section class="tarjeta"><h2>Consultar mi reporte</h2><form id="form-consulta"><label>Folio<input name="folio" placeholder="QJ-0001" required></label><button class="accion">Consultar</button></form><div id="consulta"></div></section>
       <section id="panel-quejas" hidden><h2>Quejas recibidas</h2><label>Filtrar por estado <select id="filtro-quejas"><option value="">Todas</option>${opcionesEstado('')}</select></label><div id="lista-quejas"></div></section></div>`;
     const mapa = L.map('mini-mapa').setView([19.8531,-99.3478], 14);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(mapa);
+    const reportesMapa = L.layerGroup().addTo(mapa);
+    async function cargarReportesMapa() {
+      try {
+        const datos = await pedir('/api/mapa/incidencias?publico=1');
+        reportesMapa.clearLayers();
+        datos.features.forEach(f => {
+          const [lng, lat] = f.geometry.coordinates, p = f.properties;
+          L.circleMarker([lat, lng], {
+            radius: 8, weight: 2, color: '#fff',
+            fillColor: {Detectado:'#c62828', Programado:'#d77906', Limpiado:'#1e88e5', Verificado:'#43a047'}[p.estado] || '#0f6e56',
+            fillOpacity: 0.9,
+          }).bindPopup(`<strong>${esc(p.folio)}</strong><br>${esc(p.categoria_nombre)} · ${esc(p.estado)}<br><a href="/mapa?folio=${encodeURIComponent(p.folio)}">Ver reporte</a>`).addTo(reportesMapa);
+        });
+      } catch (err) { avisar('No se pudieron cargar los reportes en el minimapa', true); }
+    }
+    cargarReportesMapa();
     let marca = null;
     function colocar(ll) {
       if (!marca) { marca = L.marker(ll, {draggable:true}).addTo(mapa); marca.on('dragend', () => colocar(marca.getLatLng())); }
@@ -315,18 +331,19 @@
       if (!navigator.geolocation) { avisar('Tu navegador no permite obtener la ubicación',true); return; }
       navigator.geolocation.getCurrentPosition(p => { const ll = L.latLng(p.coords.latitude,p.coords.longitude); colocar(ll); mapa.setView(ll,17); }, () => avisar('No se pudo obtener tu ubicación',true), {enableHighAccuracy:true,timeout:10000});
     };
-    $('quitar-ubicacion').onclick = () => { if (marca) mapa.removeLayer(marca); marca = null; $('coords').textContent = 'Sin ubicación'; };
+    $('quitar-ubicacion').onclick = () => { if (marca) mapa.removeLayer(marca); marca = null; $('coords').textContent = 'Sin ubicación seleccionada para el nuevo reporte'; };
     const leerFoto = prepararCampoFoto($('queja-foto'), $('queja-previa'));
     $('form-queja').onsubmit = async e => {
       e.preventDefault(); const form = e.currentTarget, d = Object.fromEntries(new FormData(form));
       d.foto = $('queja-foto').files.length ? leerFoto() : null; if ($('queja-foto').files.length && !d.foto) { avisar('Espera a que se prepare la foto',true); return; }
       if (marca) { d.latitud = marca.getLatLng().lat; d.longitud = marca.getLatLng().lng; }
+      if (d.categoria === 'BAS' && !marca) { avisar('Marca la ubicación de la basura en el mapa',true); return; }
       const btn = form.querySelector('[type=submit],button:not([type])'); btn.disabled = true;
-      try { const r = await pedir('/api/quejas',{body:d}); $('resultado-queja').hidden = false; $('resultado-queja').textContent = `Tu folio es ${r.folio}. Guárdalo para consultar tu reporte abajo.`; form.reset(); $('queja-previa').hidden = true; $('quitar-ubicacion').click(); if (coord()) cargarQuejas(); } catch(err) { avisar(err.message,true); } finally { btn.disabled = false; }
+      try { const r = await pedir('/api/quejas',{body:d}); $('resultado-queja').hidden = false; $('resultado-queja').innerHTML = `<p>Tu folio es <strong>${esc(r.folio)}</strong>. Guárdalo para consultar tu reporte abajo.</p>${r.folio_incidencia ? `<a class="boton" href="/mapa?folio=${encodeURIComponent(r.folio_incidencia)}">Ver reporte en el mapa</a>` : '<p>Sin ubicación, el reporte no aparece en el mapa.</p>'}`; form.reset(); $('queja-previa').hidden = true; $('quitar-ubicacion').click(); if (r.folio_incidencia) cargarReportesMapa(); if (coord()) cargarQuejas(); } catch(err) { avisar(err.message,true); } finally { btn.disabled = false; }
     };
     $('form-consulta').onsubmit = async e => {
       e.preventDefault();
-      try { const q = await pedir('/api/quejas/' + encodeURIComponent(e.currentTarget.elements.folio.value.trim())); $('consulta').innerHTML = `<p><strong>${esc(q.folio)}</strong> · ${esc(q.categoria)} · ${esc(q.estado)}</p><p>${esc(q.respuesta || 'Aún no hay respuesta.')}</p><small>${esc(fecha(q.fecha))}</small>`; } catch(err) { avisar(err.message,true); }
+      try { const q = await pedir('/api/quejas/' + encodeURIComponent(e.currentTarget.elements.folio.value.trim())); $('consulta').innerHTML = `<p><strong>${esc(q.folio)}</strong> · ${esc(q.categoria)} · ${esc(q.estado)}</p><p>${esc(q.respuesta || 'Aún no hay respuesta.')}</p><small>${esc(fecha(q.fecha))}</small>${q.folio_incidencia ? `<p><a href="/mapa?folio=${encodeURIComponent(q.folio_incidencia)}">Ver en el mapa</a></p>` : ''}`; } catch(err) { avisar(err.message,true); }
     };
     async function cargarQuejas() {
       try {
