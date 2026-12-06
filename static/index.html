@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0F6E56">
+  <title>Río Inteligente · Mapa</title>
+  <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/static/vendor/markercluster/MarkerCluster.css">
+  <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+  <header class="barra">
+    <div class="barra-fila">
+      <h1 class="titulo">Río Inteligente · <span>Mapa</span></h1>
+      <span id="etiqueta-vista" class="etiqueta" hidden></span>
+      <button id="btn-sesion" class="btn-sesion" type="button">Entrar</button>
+    </div>
+    <div class="barra-fila">
+      <form id="form-buscar" class="buscar" role="search">
+        <input id="buscar-folio" type="search" inputmode="text" placeholder="Buscar folio (INC-0012)"
+               aria-label="Buscar por folio" autocomplete="off">
+        <button type="submit" aria-label="Buscar">🔍</button>
+      </form>
+      <button id="btn-filtros" class="btn-filtros" aria-expanded="false" aria-controls="panel-filtros">
+        Filtros <span id="contador-filtros" class="contador" hidden>0</span>
+      </button>
+    </div>
+  </header>
+
+  <section id="panel-filtros" class="panel-filtros" hidden>
+    <label>Estado
+      <select id="f-estado">
+        <option value="">Todos</option>
+        <option>Detectado</option><option>Programado</option>
+        <option>Limpiado</option><option>Verificado</option>
+      </select>
+    </label>
+    <label>Categoría
+      <select id="f-categoria">
+        <option value="">Todas</option>
+        <option value="BAS">Basura sólida</option>
+        <option value="VOL">Residuos voluminosos</option>
+        <option value="DES">Descarga de agua residual</option>
+        <option value="ERO">Erosión o daño en la orilla</option>
+        <option value="TIR">Tiradero clandestino</option>
+        <option value="OTR">Otro</option>
+      </select>
+    </label>
+    <label>Prioridad
+      <select id="f-prioridad">
+        <option value="">Todas</option>
+        <option>Alta</option><option>Media</option><option>Baja</option>
+      </select>
+    </label>
+    <label>Tramo
+      <select id="f-tramo"><option value="">Todos</option></select>
+    </label>
+    <label>Desde <input id="f-desde" type="date"></label>
+    <label>Hasta <input id="f-hasta" type="date"></label>
+    <div class="panel-acciones">
+      <button id="btn-limpiar" type="button" class="btn-secundario">Quitar filtros</button>
+      <button id="btn-aplicar" type="button" class="btn-primario">Ver puntos</button>
+    </div>
+  </section>
+
+  <main id="mapa" aria-label="Mapa del río"></main>
+
+  <div id="banner-agregar" class="banner-agregar" hidden>
+    <p>Toca el mapa donde está el problema<br><small>o usa tu ubicación</small></p>
+    <div>
+      <button id="btn-agregar-gps" type="button" class="btn-primario">📍 Mi ubicación</button>
+      <button id="btn-agregar-cancelar" type="button" class="btn-secundario">Cancelar</button>
+    </div>
+  </div>
+
+  <div class="controles">
+    <button id="btn-agregar" class="ctrl ctrl-agregar" title="Agregar punto" hidden>＋<span>Agregar</span></button>
+    <button id="btn-tramos" class="ctrl activo" aria-pressed="true" title="Mostrar u ocultar tramos">〰️<span>Tramos</span></button>
+    <button id="btn-ubicacion" class="ctrl" title="Mi ubicación">📍<span>Yo</span></button>
+  </div>
+
+  <div class="leyenda" aria-label="Leyenda de colores">
+    <span><i class="punto detectado"></i>Detectado</span>
+    <span><i class="punto programado"></i>Programado</span>
+    <span><i class="punto limpiado"></i>Limpiado</span>
+    <span><i class="punto verificado"></i>Verificado</span>
+    <strong id="total-puntos" class="total"></strong>
+  </div>
+
+  <div id="cargando" class="cargando" hidden><div class="spinner"></div>Cargando puntos…</div>
+  <div id="aviso" class="aviso" role="status" aria-live="polite" hidden></div>
+
+  <div id="fondo-ficha" class="fondo-ficha" hidden></div>
+  <article id="ficha" class="ficha" aria-hidden="true" aria-labelledby="ficha-folio">
+    <div class="ficha-asa"></div>
+    <header class="ficha-cabecera">
+      <h2 id="ficha-folio">—</h2>
+      <button id="btn-cerrar-ficha" class="cerrar" aria-label="Cerrar">✕</button>
+    </header>
+    <div id="ficha-contenido" class="ficha-contenido"></div>
+  </article>
+
+  <div id="modal-login" class="modal" hidden>
+    <form id="form-login" class="modal-caja" autocomplete="on">
+      <h2>Iniciar sesión</h2>
+      <p class="modal-nota">Solo para brigadistas, coordinadores y administradores.</p>
+      <label>Correo <input id="login-correo" type="email" autocomplete="username" required></label>
+      <label>Contraseña <input id="login-password" type="password" autocomplete="current-password" required></label>
+      <p id="login-error" class="error-form" hidden></p>
+      <div class="panel-acciones">
+        <button type="button" id="btn-login-cancelar" class="btn-secundario">Cancelar</button>
+        <button type="submit" id="btn-login-entrar" class="btn-primario">Entrar</button>
+      </div>
+    </form>
+  </div>
+
+  <script src="/static/vendor/leaflet/leaflet.js"></script>
+  <script src="/static/vendor/markercluster/leaflet.markercluster.js"></script>
+  <script src="/static/js/mapa.js"></script>
+</body>
+</html>
