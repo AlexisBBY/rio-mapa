@@ -1,0 +1,5 @@
+variantes/rio-mapa-2
+
+Código de Río Inteligente y variantes. Los archivos de muestra con datos personales o fotos y las bibliotecas vendorizadas se excluyeron. Restaura Leaflet y MarkerCluster en static/vendor y los recursos autorizados desde la copia local.
+
+Las copias originales y los respaldos cifrados locales contienen los archivos excluidos.
